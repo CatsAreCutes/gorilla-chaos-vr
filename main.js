@@ -3,14 +3,13 @@ import { VRButton } from './vendor/VRButton.js';
 
 /* ------------------------------------------------------------------
    Gorilla Chaos VR
-   Movement: your hands are spheres. When a hand is pushed out of a
-   wall, floor or platform, your whole body is moved by that same
-   amount, so pulling against a surface moves you. Let go and you keep
-   the speed of the swing.
+   Movement: a hand that touches a surface sticks to it, and your body
+   moves the opposite way the hand moves. Let go and you keep the speed
+   of the swing. Thumbstick turns you smoothly.
 ------------------------------------------------------------------- */
 
 const INK = 0x231815;
-const PAL = ['#ff9d5c', '#3d8bd9', '#d9548c', '#5cc98a', '#ffd23f', '#e8e0c8'];
+const NEON = ['#ff2d6f', '#00e5ff', '#ffe600', '#7cff3a', '#ff7a00', '#b44bff', '#00ff9d', '#3d5bff'];
 
 const HAND_R = 0.1;     // size of your hands
 const SKIN = 0.03;      // a hand within this distance of a surface counts as touching it
@@ -18,14 +17,21 @@ const HEAD_R = 0.18;
 const CHEST_R = 0.22;
 const CHEST_DROP = 0.3; // the body hangs close under your head so your hands can reach the ground
 const LAUNCH = 1.25;
-const MAX_SPEED = 11;
+const MAX_SPEED = 12;
 const MAX_PUSH = 0.6;
 const BASE_G = -9.8;
-const ARENA = 30;
-const CEIL = 18;
-const LAVA_TOP = 0.25;
+const ARENA = 24;
+const CEIL = 15;
+const LAVA_BASE = 0.25;
+const LAVA_RISE = 5.5;
+const LAVA_WARN = 3;
 const PAD_TOP = 1.2;
+const REFUGE_TOP = 7.0;
 const SPAWN = new THREE.Vector3(0, PAD_TOP + 0.3, 0);
+const SPAWN_HI = new THREE.Vector3(0, REFUGE_TOP + 0.3, 0);
+const TURN_SPEED = 2.0; // radians per second at full stick (about 115 degrees)
+const BANANAS = 45;
+const COCONUTS = 16;
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -39,7 +45,7 @@ document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new THREE.Scene();
-const bgCur = new THREE.Color('#78c8a0');
+const bgCur = new THREE.Color('#35e0a1');
 scene.background = bgCur;
 scene.fog = new THREE.Fog(bgCur.clone(), 28, 90);
 
@@ -48,30 +54,41 @@ scene.add(rig);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 220);
 rig.add(camera);
 
-const hemi = new THREE.HemisphereLight(0xffffff, 0x556677, 1.2);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8866aa, 1.3);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
 sun.position.set(10, 22, 6);
 scene.add(sun);
 
+/* rig-space to world-space (the rig can be scaled and turned) */
+function toWorld(local, out) {
+  return out.copy(local).multiplyScalar(rig.scale.x).applyQuaternion(rig.quaternion).add(rig.position);
+}
+
 /* ---------- level ---------- */
 const solids = [];
+const anchors = [];   // platforms bananas can sit above
+const rainbow = [];   // platforms that shift color over time
 const lineMat = new THREE.LineBasicMaterial({ color: INK });
 
 function addBox(cx, cy, cz, sx, sy, sz, color, opts = {}) {
   const geo = new THREE.BoxGeometry(sx, sy, sz);
-  const mat = opts.material || new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0 });
+  const mat = opts.material || new THREE.MeshStandardMaterial({
+    color, roughness: 0.7, metalness: 0, emissive: color, emissiveIntensity: opts.glow ?? 0.3
+  });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(cx, cy, cz);
   scene.add(mesh);
   if (!opts.noEdges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), lineMat));
-  if (opts.solid !== false) {
-    solids.push({
-      min: new THREE.Vector3(cx - sx / 2, cy - sy / 2, cz - sz / 2),
-      max: new THREE.Vector3(cx + sx / 2, cy + sy / 2, cz + sz / 2)
-    });
-  }
-  return mesh;
+  const solid = {
+    min: new THREE.Vector3(cx - sx / 2, cy - sy / 2, cz - sz / 2),
+    max: new THREE.Vector3(cx + sx / 2, cy + sy / 2, cz + sz / 2),
+    mesh
+  };
+  solids.push(solid);
+  if (opts.anchor) anchors.push(solid);
+  if (opts.rainbow) rainbow.push({ mat, h: Math.random() });
+  return solid;
 }
 
 function checkerTexture() {
@@ -79,26 +96,31 @@ function checkerTexture() {
   c.width = c.height = 128;
   const x = c.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, 128, 128);
-  x.fillStyle = '#d4d4d4'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
+  x.fillStyle = '#9c9c9c'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(15, 15);
+  t.repeat.set(12, 12);
   t.anisotropy = 4;
   return t;
 }
 const floorMat = new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.9 });
 addBox(0, -0.5, 0, ARENA * 2, 1, ARENA * 2, 0xffffff, { material: floorMat, noEdges: true });
 
-const wallColor = '#3a3350';
-addBox(-ARENA - 0.5, CEIL / 2, 0, 1, CEIL, ARENA * 2 + 2, wallColor);
-addBox(ARENA + 0.5, CEIL / 2, 0, 1, CEIL, ARENA * 2 + 2, wallColor);
-addBox(0, CEIL / 2, -ARENA - 0.5, ARENA * 2 + 2, CEIL, 1, wallColor);
-addBox(0, CEIL / 2, ARENA + 0.5, ARENA * 2 + 2, CEIL, 1, wallColor);
-addBox(0, CEIL + 0.5, 0, ARENA * 2 + 2, 1, ARENA * 2 + 2, '#2a2540');
+/* walls and ceiling, each a different bright color */
+addBox(-ARENA - 0.5, CEIL / 2, 0, 1, CEIL, ARENA * 2 + 2, '#7a2cff', { glow: 0.45 });
+addBox(ARENA + 0.5, CEIL / 2, 0, 1, CEIL, ARENA * 2 + 2, '#ff2d95', { glow: 0.45 });
+addBox(0, CEIL / 2, -ARENA - 0.5, ARENA * 2 + 2, CEIL, 1, '#00b8ff', { glow: 0.45 });
+addBox(0, CEIL / 2, ARENA + 0.5, ARENA * 2 + 2, CEIL, 1, '#ff7a00', { glow: 0.45 });
+addBox(0, CEIL + 0.5, 0, ARENA * 2 + 2, 1, ARENA * 2 + 2, '#4a1fb8', { glow: 0.4 });
 
-// start pad
-addBox(0, PAD_TOP / 2, 0, 5, PAD_TOP, 5, '#ffd23f');
+/* start pad, a refuge high above it, and a spiral staircase that joins them */
+addBox(0, PAD_TOP / 2, 0, 5, PAD_TOP, 5, '#ffe600', { anchor: true, glow: 0.45 });
+addBox(0, REFUGE_TOP - 0.25, 0, 5, 0.5, 5, '#00ff9d', { anchor: true, glow: 0.45 });
+for (let i = 0; i < 10; i++) {
+  const ang = i * 0.6, top = 1.0 + i * 0.62;
+  addBox(Math.cos(ang) * 5.4, top - 0.25, Math.sin(ang) * 5.4, 3.2, 0.5, 3.2, NEON[i % NEON.length], { anchor: true, rainbow: true });
+}
 
 function mulberry32(a) {
   return function () {
@@ -108,17 +130,42 @@ function mulberry32(a) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-const rnd = mulberry32(11);
-for (let i = 0; i < 16; i++) {
-  const x = (rnd() * 2 - 1) * 24, z = (rnd() * 2 - 1) * 24;
-  const sx = 1.5 + rnd() * 2.5, sz = 1.5 + rnd() * 2.5, sy = 1.2 + rnd() * 6;
-  if (Math.hypot(x, z) < 6) continue;
-  addBox(x, sy / 2, z, sx, sy, sz, PAL[i % PAL.length]);
+const rnd = mulberry32(7);
+const LIM = ARENA - 3;
+const chain = [];   // platforms new platforms are placed next to, so every one can be reached from another
+
+/* low steps around the start, so the floor is not a dead end */
+for (let i = 0; i < 8; i++) {
+  const ang = i / 8 * Math.PI * 2 + 0.3, d = 10 + rnd() * 3;
+  const top = 0.6 + rnd() * 0.6, sx = 2.6 + rnd() * 1.4, sz = 2.6 + rnd() * 1.4;
+  const x = Math.cos(ang) * d, z = Math.sin(ang) * d;
+  addBox(x, top / 2, z, sx, top, sz, NEON[(i + 3) % NEON.length], { anchor: true, rainbow: true });
+  chain.push({ x, z, top });
 }
-for (let i = 0; i < 14; i++) {
-  const x = (rnd() * 2 - 1) * 24, z = (rnd() * 2 - 1) * 24, y = 5 + rnd() * 8;
-  const sx = 2 + rnd() * 2.5, sz = 2 + rnd() * 2.5;
-  addBox(x, y, z, sx, 0.5, sz, PAL[(i + 2) % PAL.length]);
+/* pillars */
+let guard = 0, pillarCount = 0;
+while (pillarCount < 30 && guard++ < 400) {
+  const x = (rnd() * 2 - 1) * LIM, z = (rnd() * 2 - 1) * LIM;
+  if (Math.hypot(x, z) < 9) continue;
+  if (chain.some(p => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3)) continue;
+  const sx = 1.4 + rnd() * 1.8, sz = 1.4 + rnd() * 1.8, h = 1.2 + rnd() * 5.3;
+  addBox(x, h / 2, z, sx, h, sz, NEON[pillarCount % NEON.length], { anchor: true, rainbow: true });
+  chain.push({ x, z, top: h });
+  pillarCount++;
+}
+/* floating platforms, each placed within a jump of one that already exists */
+const chainBase = chain.length;
+for (let i = 0, made = 0; made < 28 && i < 200; i++) {
+  const a = chain[(rnd() * chain.length) | 0];
+  const ang = rnd() * Math.PI * 2, d = 3 + rnd() * 1.8;
+  const x = clamp(a.x + Math.cos(ang) * d, -LIM, LIM), z = clamp(a.z + Math.sin(ang) * d, -LIM, LIM);
+  if (Math.hypot(x, z) < 8.5) continue;
+  let top = a.top + 0.5 + rnd() * 1.5;
+  if (top > 9.5) top = Math.max(1.6, a.top - 0.8 - rnd() * 1.2);
+  const sx = 2.4 + rnd() * 2.2, sz = 2.4 + rnd() * 2.2;
+  addBox(x, top - 0.25, z, sx, 0.5, sz, NEON[(made + 5) % NEON.length], { anchor: true, rainbow: true });
+  chain.push({ x, z, top });
+  made++;
 }
 
 function insideSolid(x, y, z, pad) {
@@ -128,30 +175,53 @@ function insideSolid(x, y, z, pad) {
   return false;
 }
 
-/* lava slab (not a solid; it only hurts) */
+/* lava slab (not a solid; it only hurts). Its height changes. */
 const lavaMat = new THREE.MeshBasicMaterial({ color: '#ff5a1f', transparent: true, opacity: 0 });
-const lava = new THREE.Mesh(new THREE.BoxGeometry(ARENA * 2, LAVA_TOP, ARENA * 2), lavaMat);
-lava.position.set(0, LAVA_TOP / 2 + 0.01, 0);
+const lava = new THREE.Mesh(new THREE.BoxGeometry(ARENA * 2, 1, ARENA * 2), lavaMat);
 lava.visible = false;
 scene.add(lava);
+let lavaLevel = LAVA_BASE;
+lava.scale.y = lavaLevel; lava.position.y = lavaLevel / 2 + 0.01;
 
-/* ---------- bananas ---------- */
+/* ---------- bananas: each one floats just above a platform, within arm's reach ---------- */
 const banGeo = new THREE.TorusGeometry(0.2, 0.07, 10, 18, Math.PI * 1.15);
-const banMat = new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: '#7a5a00', roughness: 0.5 });
+const banEdges = new THREE.EdgesGeometry(banGeo, 40);
+const banMat = new THREE.MeshStandardMaterial({ color: '#ffe600', emissive: '#ffb800', emissiveIntensity: 0.7, roughness: 0.5 });
 const bananas = [];
-function placeBanana(m) {
-  let x = 0, y = 2, z = 0;
-  for (let k = 0; k < 25; k++) {
-    x = (Math.random() * 2 - 1) * 26; z = (Math.random() * 2 - 1) * 26; y = 1.2 + Math.random() * 13;
-    if (!insideSolid(x, y, z, 0.6)) break;
+function placeBanana(m, forced) {
+  let an = forced;
+  for (let k = 0; k < 20; k++) {
+    if (!an) an = anchors[(Math.random() * anchors.length) | 0];
+    const x = (an.min.x + an.max.x) / 2 + (Math.random() - 0.5) * Math.max(0.2, an.max.x - an.min.x - 0.5);
+    const z = (an.min.z + an.max.z) / 2 + (Math.random() - 0.5) * Math.max(0.2, an.max.z - an.min.z - 0.5);
+    const y = an.max.y + 0.8 + Math.random() * 0.9;
+    if (!insideSolid(x, y, z, 0.35)) {
+      m.position.set(x, y, z);
+      m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      return;
+    }
+    an = null;
   }
-  m.position.set(x, y, z);
-  m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
 }
-for (let i = 0; i < 16; i++) {
+for (let i = 0; i < BANANAS; i++) {
   const m = new THREE.Mesh(banGeo, banMat);
-  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(banGeo, 40), lineMat));
+  m.add(new THREE.LineSegments(banEdges, lineMat));
   scene.add(m); placeBanana(m); bananas.push(m);
+}
+
+/* ---------- coconuts (only fall during the coconut storm) ---------- */
+const cocoGeo = new THREE.SphereGeometry(0.28, 14, 10);
+const cocoMat = new THREE.MeshStandardMaterial({ color: '#b55a1c', emissive: '#7a2a00', emissiveIntensity: 0.6, roughness: 0.7 });
+const cocos = [];
+function resetCoco(c, spread) {
+  c.m.position.set((Math.random() * 2 - 1) * (ARENA - 2), spread ? 3 + Math.random() * (CEIL - 4) : CEIL - 0.8, (Math.random() * 2 - 1) * (ARENA - 2));
+  c.vy = -(5 + Math.random() * 6);
+}
+for (let i = 0; i < COCONUTS; i++) {
+  const m = new THREE.Mesh(cocoGeo, cocoMat);
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(cocoGeo, 50), lineMat));
+  m.visible = false; scene.add(m);
+  const c = { m, vy: -6 }; resetCoco(c, true); cocos.push(c);
 }
 
 /* ---------- hands ---------- */
@@ -229,48 +299,97 @@ const sfx = {
   banana: () => beep(620, 0.08, 'triangle', 0.07, 260),
   rule: () => { beep(300, 0.1, 'square', 0.05, 300); setTimeout(() => beep(520, 0.12, 'square', 0.05, 200), 90); },
   hurt: () => beep(130, 0.35, 'sawtooth', 0.09, -80),
+  coco: () => beep(110, 0.18, 'square', 0.08, -60),
+  roll: () => beep(200, 0.12, 'sawtooth', 0.05, 150),
   over: () => { beep(330, 0.2, 'sawtooth', 0.07, -120); setTimeout(() => beep(220, 0.35, 'sawtooth', 0.07, -110), 180); }
 };
 
 /* ---------- chaos rules ---------- */
-const NONE = { id: 'none', name: 'Warm-up', desc: 'Reach down and push off the ground', bg: '#78c8a0', accent: '#ffd23f', g: BASE_G, launch: 1, scale: 1, dark: false };
+function mk(o) { return Object.assign({ g: BASE_G, launch: 1, scale: 1, bg: '#35e0a1', accent: '#ffe600' }, o); }
+const NONE = mk({ name: 'Warm-up', desc: 'Reach down and push off the ground' });
 const RULES = [
-  { id: 'low', name: 'Low gravity', desc: 'You are basically floating', bg: '#5fb4e6', accent: '#ffd23f', g: -2.5, launch: 1, scale: 1 },
-  { id: 'heavy', name: 'Heavy gravity', desc: 'Every launch is a short one', bg: '#6b5a8a', accent: '#ffb36b', g: -24, launch: 1, scale: 1 },
-  { id: 'flip', name: 'Gravity flip', desc: 'Up is down. Find the ceiling', bg: '#c4487a', accent: '#ffe27a', g: 5, launch: 1, scale: 1 },
-  { id: 'super', name: 'Super launch', desc: 'Every push goes twice as far', bg: '#ff9d4a', accent: '#231815', g: BASE_G, launch: 2, scale: 1 },
-  { id: 'wind', name: 'Hurricane', desc: 'Something is shoving you sideways', bg: '#7ec8c8', accent: '#231815', g: BASE_G, launch: 1, scale: 1 },
-  { id: 'lava', name: 'Floor is lava', desc: 'Get up high before it lights up', bg: '#8a3030', accent: '#ff8a4a', g: BASE_G, launch: 1, scale: 1 },
-  { id: 'giant', name: 'Giant mode', desc: 'You are huge. Everything is small', bg: '#6ea030', accent: '#c6f26b', g: BASE_G, launch: 1, scale: 2.2 },
-  { id: 'tiny', name: 'Tiny mode', desc: 'You are tiny. The room is huge', bg: '#e8c050', accent: '#231815', g: BASE_G, launch: 1, scale: 0.5 },
-  { id: 'dark', name: 'Lights out', desc: 'You can only see what is close', bg: '#121826', accent: '#9fb4ff', g: BASE_G, launch: 1, scale: 1, dark: true }
+  mk({ name: 'Low gravity', desc: 'You are basically floating', bg: '#00b7ff', accent: '#ffe600', g: -2.2 }),
+  mk({ name: 'Heavy gravity', desc: 'Every launch is a short one', bg: '#8a3dff', accent: '#ffb36b', g: -26 }),
+  mk({ name: 'Gravity flip', desc: 'Up is down. Find the ceiling', bg: '#ff2d8a', accent: '#fff04a', g: 6 }),
+  mk({ name: 'Gravity roulette', desc: 'Gravity points somewhere new every 2 seconds', bg: '#ff5e00', accent: '#ffffff', spin: true }),
+  mk({ name: 'Super launch', desc: 'Every push goes twice as far', bg: '#ffa11a', accent: '#231815', launch: 2 }),
+  mk({ name: 'Hurricane', desc: 'Something is shoving you sideways', bg: '#00e0d0', accent: '#231815', wind: true }),
+  mk({ name: 'Floor is lava', desc: 'Get up high before it lights up', bg: '#d11f1f', accent: '#ffb36b', lava: true }),
+  mk({ name: 'Rising lava', desc: 'The lava climbs. Go up, fast', bg: '#b3002d', accent: '#ffe600', lava: true, rise: true }),
+  mk({ name: 'Giant mode', desc: 'You are huge. Everything is small', bg: '#6bff2f', accent: '#c6ff4a', scale: 2.2 }),
+  mk({ name: 'Tiny mode', desc: 'You are tiny. The room is huge', bg: '#ffd000', accent: '#231815', scale: 0.5 }),
+  mk({ name: 'Lights out', desc: 'You can only see what is close', bg: '#0b1030', accent: '#7ee8ff', dark: true }),
+  mk({ name: 'Bouncy world', desc: 'You bounce off everything', bg: '#ff4de0', accent: '#fff04a', bouncy: true }),
+  mk({ name: 'Coconut storm', desc: 'Coconuts knock you around', bg: '#2d6bff', accent: '#ffb36b', coco: true }),
+  mk({ name: 'Banana frenzy', desc: 'Bananas are worth triple', bg: '#ffe600', accent: '#231815', frenzy: true })
 ];
-const LAVA_WARN = 3;
+const FLAGS = ['wind', 'lava', 'rise', 'dark', 'bouncy', 'coco', 'frenzy', 'spin'];
+
+function compatible(a, b) {
+  if (a.scale !== 1 && b.scale !== 1) return false;
+  if ((a.g !== BASE_G || a.spin) && (b.g !== BASE_G || b.spin)) return false;
+  if (a.lava && b.lava) return false;
+  if (a.dark && b.dark) return false;
+  if (a.launch !== 1 && b.launch !== 1) return false;
+  return true;
+}
+function combine(a, b) {
+  const r = mk({
+    name: a.name + ' + ' + b.name, desc: 'Two rules at once. Good luck',
+    bg: a.bg, accent: a.accent,
+    g: a.g !== BASE_G ? a.g : b.g,
+    launch: a.launch * b.launch, scale: a.scale * b.scale
+  });
+  for (const f of FLAGS) r[f] = !!(a[f] || b[f]);
+  return r;
+}
 
 let rule = NONE, ruleT = 0, ruleDur = 6;
-const wind = new THREE.Vector3();
+const wind = new THREE.Vector3(), grav = new THREE.Vector3(0, BASE_G, 0);
+let spinT = 0;
 let gameState = 'preview';  // preview | play | over
-let time = 0, playT = 0, score = 0, lives = 3, best = 0, invuln = 0, bestShown = false;
+let time = 0, playT = 0, score = 0, lives = 3, best = 0, invuln = 0, bestShown = false, stun = 0, turnVel = 0;
 try { best = parseInt(localStorage.getItem('gorillaChaosVRBest') || '0', 10) || 0; } catch (e) { /* storage is optional */ }
+
+const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0], [0, -1, 0]];
+function rollGravity() {
+  const d = DIRS[(Math.random() * DIRS.length) | 0];
+  grav.set(d[0], d[1], d[2]).multiplyScalar(9.5);
+  spinT = 2;
+  if (gameState === 'play') { sfx.roll(); hands.forEach(h => pulse(h, 0.3, 50)); }
+}
 
 function setRule(r) {
   rule = r; ruleT = 0;
-  ruleDur = r === NONE ? 6 : Math.max(8, 12 - 4 * Math.min(1, playT / 90));
-  if (r.id === 'wind') {
+  let d = r === NONE ? 6 : Math.max(5.5, 8 - 2.5 * Math.min(1, playT / 90));
+  if (r.rise) d = Math.max(d, LAVA_WARN + 9); else if (r.lava) d = Math.max(d, LAVA_WARN + 6);
+  ruleDur = d;
+  if (r.lava) lavaLevel = LAVA_BASE;
+  grav.set(0, r.g, 0);
+  if (r.spin) rollGravity();
+  if (r.wind) {
     const a = Math.random() * Math.PI * 2;
     wind.set(Math.cos(a) * 6, 0, Math.sin(a) * 6);
   } else wind.set(0, 0, 0);
+  if (r.coco) cocos.forEach(c => resetCoco(c, true));
   if (r === NONE) showBanner(gameState === 'preview' ? 'Gorilla Chaos' : 'Get ready', NONE.desc, NONE.accent, 3);
-  else showBanner(r.id === 'lava' ? 'Floor is lava soon' : r.name, r.desc, r.accent, 2.6);
+  else showBanner(r.lava ? r.name + ' soon' : r.name, r.desc, r.accent, 2.6);
   if (gameState === 'play') sfx.rule();
 }
 function pickRule() {
   let r;
-  do { r = RULES[(Math.random() * RULES.length) | 0]; } while (r === rule);
+  do { r = RULES[(Math.random() * RULES.length) | 0]; } while (rule.name.includes(r.name));
+  const p = playT < 8 ? 0 : clamp(0.2 + playT / 80, 0.2, 0.75);
+  if (Math.random() < p) {
+    for (let k = 0; k < 14; k++) {
+      const b = RULES[(Math.random() * RULES.length) | 0];
+      if (b !== r && compatible(r, b)) { r = combine(r, b); break; }
+    }
+  }
   setRule(r);
 }
-const lavaWarn = () => rule.id === 'lava' && ruleT < LAVA_WARN;
-const lavaLive = () => rule.id === 'lava' && ruleT >= LAVA_WARN;
+const lavaWarn = () => rule.lava && ruleT < LAVA_WARN;
+const lavaLive = () => rule.lava && ruleT >= LAVA_WARN;
 
 /* ---------- in-view panels (HUD and banner) ---------- */
 function makePanel(w, h, pw, ph) {
@@ -303,10 +422,10 @@ function showBanner(title, desc, accent, secs) {
   x.clearRect(0, 0, 1200, 304);
   rrect(x, 8, 8, 1184, 288, 36, 'rgba(35,24,21,.9)', accent, 10);
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = accent; x.font = '900 104px "Arial Black",Impact,system-ui,sans-serif';
-  x.fillText(title.toUpperCase(), 600, 110, 1100);
+  x.fillStyle = accent; x.font = '900 ' + (title.length > 18 ? 70 : 104) + 'px "Arial Black",Impact,system-ui,sans-serif';
+  x.fillText(title.toUpperCase(), 600, 110, 1120);
   x.fillStyle = '#fff3d1'; x.font = '500 46px system-ui,sans-serif';
-  x.fillText(desc, 600, 220, 1100);
+  x.fillText(desc, 600, 220, 1120);
   banner.tex.needsUpdate = true;
   bannerT = secs;
 }
@@ -316,15 +435,16 @@ function drawHud() {
   if (key === hud.key) return;
   hud.key = key;
   const x = hud.x;
+  const ac = rule.accent === '#231815' ? '#fff3d1' : rule.accent;
   x.clearRect(0, 0, 560, 140);
   rrect(x, 4, 4, 552, 132, 22, 'rgba(35,24,21,.82)');
   x.textBaseline = 'middle';
   x.textAlign = 'left';
-  x.fillStyle = rule.accent === '#231815' ? '#fff3d1' : rule.accent;
+  x.fillStyle = ac;
   x.font = '700 34px system-ui,sans-serif';
   x.fillText(rule.name, 24, 40, 330);
   x.fillStyle = 'rgba(255,243,209,.2)'; x.fillRect(24, 72, 300, 10);
-  x.fillStyle = rule.accent === '#231815' ? '#fff3d1' : rule.accent;
+  x.fillStyle = ac;
   x.fillRect(24, 72, 300 * clamp(1 - ruleT / ruleDur, 0, 1), 10);
   x.fillStyle = '#fff3d1'; x.font = '500 24px system-ui,sans-serif';
   x.fillText(secs + 's', 24, 108);
@@ -340,15 +460,16 @@ function drawHud() {
 }
 
 /* ---------- game flow ---------- */
-function respawn() {
-  rig.position.copy(SPAWN);
-  vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false;
+function respawn(high) {
+  rig.position.copy(high ? SPAWN_HI : SPAWN);
+  vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0;
 }
 function startGame() {
   score = 0; lives = 3; playT = 0; invuln = 0; bestShown = false;
   gameState = 'play';
-  bananas.forEach(placeBanana);
-  respawn();
+  rig.quaternion.identity(); turnVel = 0;
+  bananas.forEach((m, i) => placeBanana(m, i < 10 ? anchors[i] : undefined));
+  respawn(false);
   hud.key = '';
   setRule(NONE);
 }
@@ -359,7 +480,7 @@ function endGame() {
     try { localStorage.setItem('gorillaChaosVRBest', String(best)); } catch (e) { /* storage is optional */ }
   }
   sfx.over();
-  rule = NONE; ruleT = 0; wind.set(0, 0, 0);
+  rule = NONE; ruleT = 0; wind.set(0, 0, 0); grav.set(0, BASE_G, 0);
   showBanner('Game over', 'Score ' + Math.floor(score) + (bestShown ? ' (new best!)' : '  Best ' + best) + '. Squeeze a trigger to go again', '#ff3d7f', 1e9);
 }
 function hurt() {
@@ -367,7 +488,7 @@ function hurt() {
   lives--; invuln = 2;
   sfx.hurt();
   hands.forEach(h => pulse(h, 1, 300));
-  respawn();
+  respawn(rule.rise || lavaLevel > PAD_TOP + 0.5);   // when the lava is climbing, you land on the refuge above it
   if (lives <= 0) endGame(); else showBanner('Burned', lives + (lives === 1 ? ' life left' : ' lives left'), '#ff3d7f', 1.6);
 }
 function onSelect() {
@@ -382,7 +503,8 @@ renderer.xr.addEventListener('sessionend', () => {
   const card = document.getElementById('card');
   if (card) card.style.display = '';
   gameState = 'preview';
-  rig.position.set(0, 0, 0); rig.scale.setScalar(1);
+  rig.position.set(0, 0, 0); rig.scale.setScalar(1); rig.quaternion.identity();
+  grav.set(0, BASE_G, 0);
   setRule(NONE);
 });
 
@@ -390,8 +512,10 @@ renderer.xr.addEventListener('sessionend', () => {
 const vel = new THREE.Vector3(), launchVel = new THREE.Vector3();
 let wasTouching = false;
 const _p = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
-const _push = new THREE.Vector3(), _hp = new THREE.Vector3(), _rv = new THREE.Vector3(), _dl = new THREE.Vector3(), _n = new THREE.Vector3();
-const _head = new THREE.Vector3(), _chest = new THREE.Vector3();
+const _push = new THREE.Vector3(), _push2 = new THREE.Vector3(), _hp = new THREE.Vector3(), _rv = new THREE.Vector3();
+const _dl = new THREE.Vector3(), _n = new THREE.Vector3(), _cn = new THREE.Vector3();
+const _head = new THREE.Vector3(), _chest = new THREE.Vector3(), _th = new THREE.Vector3(), _tw = new THREE.Vector3();
+const Y_AXIS = new THREE.Vector3(0, 1, 0), _tq = new THREE.Quaternion();
 
 /* Moves a sphere out of every solid. Returns true if it had to move; the total move goes in out. */
 function resolveSphere(center, r, out) {
@@ -410,9 +534,9 @@ function resolveSphere(center, r, out) {
       }
     } else {
       const opts = [[_p.x - b.min.x, 0, -1], [b.max.x - _p.x, 0, 1], [_p.y - b.min.y, 1, -1], [b.max.y - _p.y, 1, 1], [_p.z - b.min.z, 2, -1], [b.max.z - _p.z, 2, 1]];
-      let best = Infinity, ax = 0, sign = 1;
-      for (const o of opts) if (o[0] < best) { best = o[0]; ax = o[1]; sign = o[2]; }
-      _d.set(0, 0, 0); _d.setComponent(ax, sign * (best + r));
+      let bestD = Infinity, ax = 0, sign = 1;
+      for (const o of opts) if (o[0] < bestD) { bestD = o[0]; ax = o[1]; sign = o[2]; }
+      _d.set(0, 0, 0); _d.setComponent(ax, sign * (bestD + r));
       _p.add(_d); out.add(_d);
     }
   }
@@ -427,35 +551,69 @@ function contactNormal(c, r, outN) {
     const dy = c.y - clamp(c.y, b.min.y, b.max.y);
     const dz = c.z - clamp(c.z, b.min.z, b.max.z);
     const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 >= bestD2 && found) continue;
-    if (d2 < r * r) {
-      if (d2 > 1e-10) { outN.set(dx, dy, dz).normalize(); }
-      else {
-        // centre is inside the box: leave through the nearest face
-        const opts = [[c.x - b.min.x, -1, 0, 0], [b.max.x - c.x, 1, 0, 0], [c.y - b.min.y, 0, -1, 0], [b.max.y - c.y, 0, 1, 0], [c.z - b.min.z, 0, 0, -1], [b.max.z - c.z, 0, 0, 1]];
-        let m = Infinity, o = opts[0];
-        for (const q of opts) if (q[0] < m) { m = q[0]; o = q; }
-        outN.set(o[1], o[2], o[3]);
-      }
-      bestD2 = d2; found = true;
+    if (d2 >= bestD2) continue;
+    if (d2 > 1e-10) outN.set(dx, dy, dz).normalize();
+    else {
+      // centre is inside the box: leave through the nearest face
+      const opts = [[c.x - b.min.x, -1, 0, 0], [b.max.x - c.x, 1, 0, 0], [c.y - b.min.y, 0, -1, 0], [b.max.y - c.y, 0, 1, 0], [c.z - b.min.z, 0, 0, -1], [b.max.z - c.z, 0, 0, 1]];
+      let m = Infinity, o = opts[0];
+      for (const q of opts) if (q[0] < m) { m = q[0]; o = q; }
+      outN.set(o[1], o[2], o[3]);
     }
+    bestD2 = d2; found = true;
   }
   return found;
 }
-const _push2 = new THREE.Vector3(), _cn = new THREE.Vector3();
 
 function setHandTouch(h, i, touching) {
   if (touching && !h.touching) { sfx.grab(); pulse(h, 0.35, 40); }
   h.touching = touching;
-  handMat[i].color.set(touching ? '#ffd23f' : '#5a4136');
+  handMat[i].color.set(touching ? '#ffe600' : '#5a4136');
+}
+
+/* Thumbstick turning: reads whichever stick is pushed further. */
+function readTurn() {
+  let v = 0;
+  for (const h of hands) {
+    const gp = h.src && h.src.gamepad;
+    if (!gp || !gp.axes) continue;
+    const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+    if (Math.abs(ax) > Math.abs(v)) v = ax;
+  }
+  const a = Math.abs(v);
+  if (a < 0.15) return 0;
+  const k = (a - 0.15) / 0.85;
+  return Math.sign(v) * Math.pow(k, 1.4);   // small pushes turn slowly, a full push turns fast
+}
+/* Turns the whole rig around your head, so you never slide sideways while turning. */
+function turnRig(angle) {
+  toWorld(camera.position, _th);
+  _tq.setFromAxisAngle(Y_AXIS, angle);
+  rig.position.sub(_th).applyQuaternion(_tq).add(_th);
+  rig.quaternion.premultiply(_tq);
+}
+
+/* Bounce, or just stop, when moving into a surface whose outward direction is nrm. */
+function absorb(nrm) {
+  const vn = vel.dot(nrm);
+  if (vn < 0) vel.addScaledVector(nrm, -vn * (rule.bouncy && vn < -0.8 ? 1.85 : 1));
+  const ln = launchVel.dot(nrm);
+  if (ln < 0) launchVel.addScaledVector(nrm, -ln);
+  if (rule.bouncy) vel.clampLength(0, MAX_SPEED * 2);
 }
 
 function stepVR(dt) {
   const s = rig.scale.x;
-  let touchN = 0;
-  _hp.set(0, 0, 0); _rv.set(0, 0, 0);
+  stun = Math.max(0, stun - dt);
+
+  /* smooth turning */
+  const want = -readTurn() * TURN_SPEED;
+  turnVel += (want - turnVel) * (1 - Math.exp(-9 * dt));
+  if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
 
   /* A hand that touches a surface sticks to it: the body moves the opposite way the hand moves. */
+  let touchN = 0;
+  _hp.set(0, 0, 0); _rv.set(0, 0, 0);
   hands.forEach((h, i) => {
     h.tracked = handLocal(h, h.local);
     if (!h.tracked) {
@@ -466,14 +624,14 @@ function stepVR(dt) {
     h.ball.visible = true;
     h.ball.position.copy(h.local);
     if (!h.has) { h.prev.copy(h.local); h.has = true; }
-    _dl.copy(h.local).sub(h.prev);
+    _dl.copy(h.local).sub(h.prev).multiplyScalar(s).applyQuaternion(rig.quaternion);   // how far the hand moved, in the world
     h.prev.copy(h.local);
-    h.world.copy(h.local).multiplyScalar(s).add(rig.position);
+    toWorld(h.local, h.world);
     const near = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
-    const touching = near && _dl.dot(_cn) < 0.003;   // moving away from the surface means you let go
+    const touching = near && stun <= 0 && _dl.dot(_cn) < 0.003 * s;   // moving away from the surface means you let go
     if (touching) {
-      _hp.addScaledVector(_dl, -s);
-      _rv.addScaledVector(_dl, -s / dt);
+      _hp.sub(_dl);
+      _rv.addScaledVector(_dl, -1 / dt);
       touchN++;
     }
     setHandTouch(h, i, touching);
@@ -489,11 +647,11 @@ function stepVR(dt) {
     wasTouching = true;
   } else {
     if (wasTouching) {
-      vel.copy(launchVel).clampLength(0, MAX_SPEED * Math.max(1, rule.launch * 0.8));
+      vel.copy(launchVel).clampLength(0, MAX_SPEED * Math.max(1, rule.launch * 0.8) * Math.max(1, s * 0.8));
       launchVel.set(0, 0, 0);
       wasTouching = false;
     }
-    vel.y += rule.g * dt;
+    vel.addScaledVector(grav, dt);
     vel.addScaledVector(wind, dt);
     rig.position.addScaledVector(vel, dt);
   }
@@ -503,48 +661,43 @@ function stepVR(dt) {
   _push2.set(0, 0, 0);
   for (const h of hands) {
     if (!h.tracked) continue;
-    h.world.copy(h.local).multiplyScalar(s).add(rig.position);
+    toWorld(h.local, h.world);
     if (resolveSphere(h.world, HAND_R * s, _push)) { _push2.add(_push); pn++; }
   }
   if (pn > 0) {
     _push2.multiplyScalar(1 / pn);
     rig.position.add(_push2);
     const L = _push2.length();
-    if (L > 1e-6) {
-      _dl.copy(_push2).divideScalar(L);
-      const vn = vel.dot(_dl);
-      if (vn < 0) vel.addScaledVector(_dl, -vn);   // a hand resting on a surface stops you falling through it
-    }
+    if (L > 1e-6) { _n.copy(_push2).divideScalar(L); absorb(_n); }
   }
-  for (const h of hands) if (h.tracked) h.world.copy(h.local).multiplyScalar(s).add(rig.position);
 
   /* body: a head sphere and a chest sphere under it */
-  _head.copy(camera.position).multiplyScalar(s).add(rig.position);
+  toWorld(camera.position, _head);
   if (resolveSphere(_head, HEAD_R * s, _push)) bodyHit();
-  _head.copy(camera.position).multiplyScalar(s).add(rig.position);
-  _chest.copy(_head).y -= CHEST_DROP * s;
+  toWorld(camera.position, _head);
+  _chest.copy(_head); _chest.y -= CHEST_DROP * s;
   if (resolveSphere(_chest, CHEST_R * s, _push)) bodyHit();
 
-  if (!Number.isFinite(rig.position.x + rig.position.y + rig.position.z) || rig.position.y < -10 || Math.abs(rig.position.x) > ARENA + 3 || Math.abs(rig.position.z) > ARENA + 3) respawn();
+  if (!Number.isFinite(rig.position.x + rig.position.y + rig.position.z) || rig.position.y < -10 || rig.position.y > CEIL + 20 || Math.abs(rig.position.x) > ARENA + 3 || Math.abs(rig.position.z) > ARENA + 3) respawn(false);
 
+  for (const h of hands) if (h.tracked) toWorld(h.local, h.world);
   if (gameState === 'play') {
-    for (const h of hands) if (h.tracked) h.world.copy(h.local).multiplyScalar(s).add(rig.position);
     /* lava: any hand, the head or the chest low enough */
     if (lavaLive()) {
-      _head.copy(camera.position).multiplyScalar(s).add(rig.position);
+      toWorld(camera.position, _head);
       const chestBottom = _head.y - CHEST_DROP * s - CHEST_R * s;
       let handLow = Infinity;
       for (const h of hands) if (h.tracked) handLow = Math.min(handLow, h.world.y - HAND_R * s);
-      if (chestBottom < LAVA_TOP || handLow < LAVA_TOP) hurt();
+      if (chestBottom < lavaLevel || handLow < lavaLevel) hurt();
     }
     /* bananas */
-    _head.copy(camera.position).multiplyScalar(s).add(rig.position);
+    toWorld(camera.position, _head);
     for (const m of bananas) {
-      const r = 0.55 * s;
+      const r = 0.65 * s;
       let got = m.position.distanceTo(_head) < r + 0.2;
       for (const h of hands) if (!got && h.tracked && m.position.distanceTo(h.world) < r) got = true;
       if (got) {
-        score += 10; sfx.banana(); hands.forEach(h => pulse(h, 0.5, 60));
+        score += rule.frenzy ? 30 : 10; sfx.banana(); hands.forEach(h => pulse(h, 0.5, 60));
         placeBanana(m);
       }
     }
@@ -553,15 +706,44 @@ function stepVR(dt) {
 function bodyHit() {
   rig.position.add(_push);
   _n.copy(_push).normalize();
-  const vn = vel.dot(_n);
-  if (vn < 0) vel.addScaledVector(_n, -vn);
-  const ln = launchVel.dot(_n);
-  if (ln < 0) launchVel.addScaledVector(_n, -ln);
+  absorb(_n);
+}
+
+/* Coconuts fall, and knock you around when they hit. */
+function updateCocos(dt, presenting) {
+  const on = presenting && gameState === 'play' && rule.coco;
+  const s = rig.scale.x;
+  if (on) {
+    toWorld(camera.position, _head);
+    _chest.copy(_head); _chest.y -= CHEST_DROP * s;
+  }
+  for (const c of cocos) {
+    if (!on) { c.m.visible = false; continue; }
+    c.m.visible = true;
+    const p = c.m.position;
+    p.y += c.vy * dt; c.m.rotation.x += dt * 3; c.m.rotation.z += dt * 2;
+    if (p.y < 0.3 || insideSolid(p.x, p.y, p.z, 0.25)) { resetCoco(c, false); continue; }
+    let hit = null, hr = 0.3 * 1.0;
+    const pts = [[_head, HEAD_R * s], [_chest, CHEST_R * s]];
+    for (const h of hands) if (h.tracked) pts.push([h.world, HAND_R * s]);
+    for (const [pt, r] of pts) if (p.distanceTo(pt) < hr + r) { hit = pt; break; }
+    if (hit) {
+      _n.copy(hit).sub(p); _n.y = 0;                    // always knocked sideways and up, never into the floor
+      if (_n.lengthSq() < 0.04) { const a = Math.random() * Math.PI * 2; _n.set(Math.cos(a), 0, Math.sin(a)); }
+      _n.normalize();
+      vel.copy(_n).multiplyScalar(9);
+      vel.y = 4.5;
+      launchVel.set(0, 0, 0); wasTouching = false; stun = 0.35;
+      sfx.coco(); hands.forEach(h => pulse(h, 0.8, 120));
+      resetCoco(c, false);
+    }
+  }
 }
 
 /* ---------- per frame ---------- */
 const white = new THREE.Color('#ffffff');
 const bgTarget = new THREE.Color();
+const _lc = new THREE.Color('#ffb02e');
 function visuals(dt) {
   const k = 1 - Math.exp(-3 * dt);
   bgTarget.set(rule.bg);
@@ -569,25 +751,33 @@ function visuals(dt) {
   scene.fog.color.copy(bgCur);
   scene.fog.near += ((rule.dark ? 0.5 : 28) - scene.fog.near) * k;
   scene.fog.far += ((rule.dark ? 9 : 90) - scene.fog.far) * k;
-  floorMat.color.copy(bgCur).lerp(white, 0.6);
-  hemi.intensity += ((rule.dark ? 0.35 : 1.2) - hemi.intensity) * k;
+  floorMat.color.copy(bgCur).lerp(white, 0.2);
+  hemi.intensity += ((rule.dark ? 0.35 : 1.3) - hemi.intensity) * k;
   sun.intensity += ((rule.dark ? 0.2 : 1.5) - sun.intensity) * k;
 
-  if (rule.id === 'lava') {
+  /* platforms cycle through every color */
+  const hueBase = time * 0.06;
+  for (const p of rainbow) {
+    p.mat.color.setHSL((p.h + hueBase) % 1, 0.95, rule.dark ? 0.62 : 0.55);
+    p.mat.emissive.copy(p.mat.color);
+  }
+
+  if (rule.lava) {
     lava.visible = true;
+    lava.scale.y = lavaLevel; lava.position.y = lavaLevel / 2 + 0.01;
     if (lavaWarn()) {
-      lavaMat.opacity = 0.2 + 0.15 * Math.sin(time * 12);
+      lavaMat.opacity = 0.25 + 0.15 * Math.sin(time * 12);
       lavaMat.color.set('#ff8a4a');
     } else {
       lavaMat.opacity += (0.92 - lavaMat.opacity) * k * 3;
-      lavaMat.color.set('#ff5a1f').lerp(new THREE.Color('#ffb02e'), 0.5 + 0.5 * Math.sin(time * 6));
+      lavaMat.color.set('#ff5a1f').lerp(_lc, 0.5 + 0.5 * Math.sin(time * 6));
     }
   } else if (lava.visible) {
     lavaMat.opacity -= dt * 2;
     if (lavaMat.opacity <= 0.02) { lavaMat.opacity = 0; lava.visible = false; }
   }
 
-  bananas.forEach((m, i) => { m.rotation.y += dt * 2; m.position.y += Math.sin(time * 2 + i) * dt * 0.15; });
+  bananas.forEach((m, i) => { m.rotation.y += dt * 2.5; m.position.y += Math.sin(time * 2 + i) * dt * 0.15; });
 
   if (bannerT > 0) {
     bannerT -= dt;
@@ -596,33 +786,46 @@ function visuals(dt) {
   } else banner.mesh.visible = false;
 }
 
-function preview(dt) {
-  rig.position.set(0, 0, 0); rig.scale.setScalar(1);
+function preview() {
+  rig.position.set(0, 0, 0); rig.scale.setScalar(1); rig.quaternion.identity();
   const a = time * 0.12;
-  camera.position.set(Math.cos(a) * 22, 10 + Math.sin(time * 0.2) * 2, Math.sin(a) * 22);
-  camera.lookAt(0, 5, 0);
+  camera.position.set(Math.cos(a) * 17, 8 + Math.sin(time * 0.2) * 2, Math.sin(a) * 17);
+  camera.lookAt(0, 4, 0);
 }
 
-const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(0.05, clock.getDelta());
+/* One step of the game. The render call is separate so this can run without a headset. */
+function tick(dt, presenting) {
   time += dt;
-  const presenting = renderer.xr.isPresenting;
-
   if (gameState !== 'over') {
     ruleT += dt;
     if (gameState === 'play') { playT += dt; score += dt * 2; }
     if (ruleT >= ruleDur) pickRule();
   }
   if (invuln > 0) invuln -= dt;
+  if (rule.lava && rule.rise && ruleT > LAVA_WARN) {
+    const t = clamp((ruleT - LAVA_WARN) / 6, 0, 1);
+    lavaLevel = LAVA_BASE + LAVA_RISE * t * t * (3 - 2 * t);
+  }
+  if (rule.spin) { spinT -= dt; if (spinT <= 0) rollGravity(); }
 
+  /* growing and shrinking keeps your eyes where they are */
   const targetScale = gameState === 'play' ? rule.scale : 1;
   const s = rig.scale.x;
-  if (Math.abs(s - targetScale) > 0.001) rig.scale.setScalar(THREE.MathUtils.damp(s, targetScale, 2.2, dt));
+  if (Math.abs(s - targetScale) > 0.001) {
+    if (presenting) toWorld(camera.position, _tw);
+    rig.scale.setScalar(THREE.MathUtils.damp(s, targetScale, 2.2, dt));
+    if (presenting) { toWorld(camera.position, _th); rig.position.add(_tw).sub(_th); }
+  }
 
-  if (presenting) stepVR(dt); else preview(dt);
+  if (presenting) stepVR(dt); else preview();
+  updateCocos(dt, presenting);
   visuals(dt);
   drawHud();
+}
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  tick(Math.min(0.05, clock.getDelta()), renderer.xr.isPresenting);
   renderer.render(scene, camera);
 });
 

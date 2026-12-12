@@ -1,42 +1,57 @@
 # Gorilla Chaos VR
 
-A Gorilla Tag style VR game that runs in the Quest browser. You move by pushing off the world with your hands, and the rules change every few seconds.
+A Gorilla Tag style VR game that runs in the Quest browser. You move by pulling yourself along with your hands, and the rules change every few seconds.
 
 ## Play it
 
 1. Put on your Quest 3S and open the page in the **Meta Quest Browser**.
 2. Tap **Enter VR** at the bottom of the page.
 3. You start on a yellow pad. Reach down, touch the pad with your hands, and pull yourself along. Push down and let go in the middle of a swing to launch yourself.
+4. Push a thumbstick left or right to turn smoothly. Small pushes turn slowly, a full push turns faster. The turn pivots around your head, so you never slide sideways.
 
 On a computer you only get a flyover preview, since the game needs VR controllers.
 
 ## How it plays
 
-- Grab the floating bananas for 10 points each.
+- 45 bananas float just above the platforms, each within arm's reach of the platform below it. A banana is worth 10 points, and a new one appears when you take one.
 - You also earn 2 points per second.
 - You have 3 lives. You lose one when you touch lava. Squeeze a trigger after game over to go again.
 - Your hands turn yellow while they are touching something.
 - The panel at the bottom of your view shows the current rule, the time left, your score, and your lives.
 
+## The arena
+
+- A yellow start pad with a spiral staircase of colorful platforms climbing around it.
+- At the top of the staircase is a green safe platform. During rising lava, a burn drops you there.
+- Low steps, tall pillars, and floating platforms fill the rest. Each floating platform is placed within a jump of another one, so everything can be reached. You can also climb the sides of pillars and walls by pulling your hands down them.
+- Platforms change color all the time.
+
 ## Chaos rules
+
+Rules last 5 to 9 seconds. After about 8 seconds of play, there is a growing chance that two rules at once are active, up to about three in four rounds.
 
 | Rule | What happens |
 | --- | --- |
 | Low gravity | You float, and launches go very far |
 | Heavy gravity | Everything is a short hop |
 | Gravity flip | Gravity pulls up. Push off the ceiling |
+| Gravity roulette | Gravity points a new way every 2 seconds |
 | Super launch | Every push is twice as strong |
 | Hurricane | Wind shoves you sideways |
 | Floor is lava | After a 3 second warning, touching the floor costs a life |
+| Rising lava | After a warning, the lava climbs more than 5 meters. Get up high |
 | Giant mode | You grow to over twice your size |
 | Tiny mode | You shrink to half size and the room feels huge |
 | Lights out | Thick fog, you only see what is close |
+| Bouncy world | You bounce off every surface |
+| Coconut storm | Coconuts rain down and knock you sideways and up |
+| Banana frenzy | Bananas are worth 30 points each |
 
 ## How the movement works
 
-Each hand is a ball. When a hand touches a wall, floor or platform, it sticks to it, and your body moves the opposite way your hand moves. Drag a hand backward along the ground and you slide forward. Push down and you rise. Move a hand away from the surface to let go. When your last hand lets go, you keep the speed of your swing.
+Each hand is a ball. When a hand touches a wall, floor or platform, it sticks to it, and your body moves the opposite way your hand moves. Drag a hand backward along the ground and you slide forward. Push down and you rise. Pull down a wall and you climb it. Move a hand away from the surface to let go. When your last hand lets go, you keep the speed of your swing.
 
-It works with the controllers and with bare-hand tracking. Hands never sink into a surface.
+It works with the controllers and with bare-hand tracking. Hands never sink into a surface. Turning with a thumbstick needs controllers.
 
 Your body is two small spheres, one at your head and one just under it. They sit close to your head so your hands can reach the ground without bending far.
 
@@ -56,7 +71,9 @@ At the top of `main.js`:
 
 - `LAUNCH` is how strong launches are.
 - `MAX_SPEED` is the top launch speed.
-- `HAND_R` is how big your hands feel.
+- `TURN_SPEED` is how fast a full stick push turns you.
+- `HAND_R` and `SKIN` are how big your hands feel.
+- `BANANAS` is how many bananas there are.
 - `RULES` is the list of chaos rules. Add your own there.
 
 ## Credits
