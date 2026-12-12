@@ -12,10 +12,11 @@ import { VRButton } from './vendor/VRButton.js';
 const INK = 0x231815;
 const PAL = ['#ff9d5c', '#3d8bd9', '#d9548c', '#5cc98a', '#ffd23f', '#e8e0c8'];
 
-const HAND_R = 0.075;
-const HEAD_R = 0.2;
-const CHEST_R = 0.28;
-const CHEST_DROP = 0.5;
+const HAND_R = 0.1;     // size of your hands
+const SKIN = 0.03;      // a hand within this distance of a surface counts as touching it
+const HEAD_R = 0.18;
+const CHEST_R = 0.22;
+const CHEST_DROP = 0.3; // the body hangs close under your head so your hands can reach the ground
 const LAUNCH = 1.25;
 const MAX_SPEED = 11;
 const MAX_PUSH = 0.6;
@@ -23,8 +24,8 @@ const BASE_G = -9.8;
 const ARENA = 30;
 const CEIL = 18;
 const LAVA_TOP = 0.25;
-const PAD_TOP = 2.5;
-const SPAWN = new THREE.Vector3(0, PAD_TOP + 1.2, 0);
+const PAD_TOP = 1.2;
+const SPAWN = new THREE.Vector3(0, PAD_TOP + 0.3, 0);
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -156,18 +157,47 @@ for (let i = 0; i < 16; i++) {
 /* ---------- hands ---------- */
 const handMat = [0, 1].map(() => new THREE.MeshStandardMaterial({ color: '#5a4136', roughness: 0.8 }));
 const hands = [0, 1].map(i => {
+  // Works with controllers and with bare-hand tracking.
   const grip = renderer.xr.getControllerGrip(i);
   rig.add(grip);
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(HAND_R, 16, 12), handMat[i]);
-  grip.add(ball);
   const ctrl = renderer.xr.getController(i);
   rig.add(ctrl);
-  const h = { grip, ctrl, prev: new THREE.Vector3(), has: false, touching: false, src: null, world: new THREE.Vector3() };
-  grip.addEventListener('connected', e => { h.src = e.data; });
-  ctrl.addEventListener('connected', e => { h.src = e.data; });
+  const hand = renderer.xr.getHand(i);
+  rig.add(hand);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(HAND_R * 0.85, 18, 14), handMat[i]);
+  ball.visible = false;
+  rig.add(ball);
+  const h = {
+    grip, ctrl, hand, ball,
+    local: new THREE.Vector3(), prev: new THREE.Vector3(), world: new THREE.Vector3(),
+    has: false, tracked: false, touching: false, src: null
+  };
+  const connect = e => { h.src = e.data; h.has = false; };
+  const disconnect = () => { h.src = null; h.has = false; };
+  grip.addEventListener('connected', connect);
+  ctrl.addEventListener('connected', connect);
+  hand.addEventListener('connected', connect);
+  grip.addEventListener('disconnected', disconnect);
+  ctrl.addEventListener('disconnected', disconnect);
+  hand.addEventListener('disconnected', disconnect);
   ctrl.addEventListener('selectstart', onSelect);
   return h;
 });
+
+/* Where a hand is, in rig space. Returns false when the hand is not tracked right now. */
+function handLocal(h, out) {
+  if (h.src && h.src.hand) {
+    const j = h.hand.joints;
+    const w = j['wrist'];
+    if (!w || !w.visible) return false;
+    out.copy(w.position);
+    const m = j['middle-finger-metacarpal'];
+    if (m && m.visible) out.lerp(m.position, 0.5);   // about the middle of your palm
+    return true;
+  }
+  if (h.grip.visible) { out.copy(h.grip.position); return true; }
+  return false;
+}
 
 function pulse(h, v, ms) {
   try {
@@ -203,7 +233,7 @@ const sfx = {
 };
 
 /* ---------- chaos rules ---------- */
-const NONE = { id: 'none', name: 'Warm-up', desc: 'Swing your arms to move', bg: '#78c8a0', accent: '#ffd23f', g: BASE_G, launch: 1, scale: 1, dark: false };
+const NONE = { id: 'none', name: 'Warm-up', desc: 'Reach down and push off the ground', bg: '#78c8a0', accent: '#ffd23f', g: BASE_G, launch: 1, scale: 1, dark: false };
 const RULES = [
   { id: 'low', name: 'Low gravity', desc: 'You are basically floating', bg: '#5fb4e6', accent: '#ffd23f', g: -2.5, launch: 1, scale: 1 },
   { id: 'heavy', name: 'Heavy gravity', desc: 'Every launch is a short one', bg: '#6b5a8a', accent: '#ffb36b', g: -24, launch: 1, scale: 1 },
@@ -389,6 +419,31 @@ function resolveSphere(center, r, out) {
   return out.lengthSq() > 1e-10;
 }
 
+/* True if a sphere is touching or inside a solid. The direction pointing out of the closest surface goes in outN. */
+function contactNormal(c, r, outN) {
+  let bestD2 = r * r, found = false;
+  for (const b of solids) {
+    const dx = c.x - clamp(c.x, b.min.x, b.max.x);
+    const dy = c.y - clamp(c.y, b.min.y, b.max.y);
+    const dz = c.z - clamp(c.z, b.min.z, b.max.z);
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= bestD2 && found) continue;
+    if (d2 < r * r) {
+      if (d2 > 1e-10) { outN.set(dx, dy, dz).normalize(); }
+      else {
+        // centre is inside the box: leave through the nearest face
+        const opts = [[c.x - b.min.x, -1, 0, 0], [b.max.x - c.x, 1, 0, 0], [c.y - b.min.y, 0, -1, 0], [b.max.y - c.y, 0, 1, 0], [c.z - b.min.z, 0, 0, -1], [b.max.z - c.z, 0, 0, 1]];
+        let m = Infinity, o = opts[0];
+        for (const q of opts) if (q[0] < m) { m = q[0]; o = q; }
+        outN.set(o[1], o[2], o[3]);
+      }
+      bestD2 = d2; found = true;
+    }
+  }
+  return found;
+}
+const _push2 = new THREE.Vector3(), _cn = new THREE.Vector3();
+
 function setHandTouch(h, i, touching) {
   if (touching && !h.touching) { sfx.grab(); pulse(h, 0.35, 40); }
   h.touching = touching;
@@ -400,17 +455,27 @@ function stepVR(dt) {
   let touchN = 0;
   _hp.set(0, 0, 0); _rv.set(0, 0, 0);
 
+  /* A hand that touches a surface sticks to it: the body moves the opposite way the hand moves. */
   hands.forEach((h, i) => {
-    const lp = h.grip.position;
-    if (!h.has) { h.prev.copy(lp); h.has = true; }
-    h.world.copy(lp).multiplyScalar(s).add(rig.position);
-    const touching = resolveSphere(h.world, HAND_R * s, _push);
+    h.tracked = handLocal(h, h.local);
+    if (!h.tracked) {
+      h.has = false; h.ball.visible = false;
+      setHandTouch(h, i, false);
+      return;
+    }
+    h.ball.visible = true;
+    h.ball.position.copy(h.local);
+    if (!h.has) { h.prev.copy(h.local); h.has = true; }
+    _dl.copy(h.local).sub(h.prev);
+    h.prev.copy(h.local);
+    h.world.copy(h.local).multiplyScalar(s).add(rig.position);
+    const near = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
+    const touching = near && _dl.dot(_cn) < 0.003;   // moving away from the surface means you let go
     if (touching) {
-      _hp.add(_push);
-      _rv.addScaledVector(_dl.copy(lp).sub(h.prev), -s / dt);
+      _hp.addScaledVector(_dl, -s);
+      _rv.addScaledVector(_dl, -s / dt);
       touchN++;
     }
-    h.prev.copy(lp);
     setHandTouch(h, i, touching);
   });
 
@@ -433,6 +498,26 @@ function stepVR(dt) {
     rig.position.addScaledVector(vel, dt);
   }
 
+  /* hands never end up inside a surface */
+  let pn = 0;
+  _push2.set(0, 0, 0);
+  for (const h of hands) {
+    if (!h.tracked) continue;
+    h.world.copy(h.local).multiplyScalar(s).add(rig.position);
+    if (resolveSphere(h.world, HAND_R * s, _push)) { _push2.add(_push); pn++; }
+  }
+  if (pn > 0) {
+    _push2.multiplyScalar(1 / pn);
+    rig.position.add(_push2);
+    const L = _push2.length();
+    if (L > 1e-6) {
+      _dl.copy(_push2).divideScalar(L);
+      const vn = vel.dot(_dl);
+      if (vn < 0) vel.addScaledVector(_dl, -vn);   // a hand resting on a surface stops you falling through it
+    }
+  }
+  for (const h of hands) if (h.tracked) h.world.copy(h.local).multiplyScalar(s).add(rig.position);
+
   /* body: a head sphere and a chest sphere under it */
   _head.copy(camera.position).multiplyScalar(s).add(rig.position);
   if (resolveSphere(_head, HEAD_R * s, _push)) bodyHit();
@@ -443,18 +528,22 @@ function stepVR(dt) {
   if (!Number.isFinite(rig.position.x + rig.position.y + rig.position.z) || rig.position.y < -10 || Math.abs(rig.position.x) > ARENA + 3 || Math.abs(rig.position.z) > ARENA + 3) respawn();
 
   if (gameState === 'play') {
+    for (const h of hands) if (h.tracked) h.world.copy(h.local).multiplyScalar(s).add(rig.position);
     /* lava: any hand, the head or the chest low enough */
     if (lavaLive()) {
       _head.copy(camera.position).multiplyScalar(s).add(rig.position);
       const chestBottom = _head.y - CHEST_DROP * s - CHEST_R * s;
-      const handLow = Math.min(hands[0].world.y, hands[1].world.y) - HAND_R * s;
+      let handLow = Infinity;
+      for (const h of hands) if (h.tracked) handLow = Math.min(handLow, h.world.y - HAND_R * s);
       if (chestBottom < LAVA_TOP || handLow < LAVA_TOP) hurt();
     }
     /* bananas */
     _head.copy(camera.position).multiplyScalar(s).add(rig.position);
     for (const m of bananas) {
       const r = 0.55 * s;
-      if (m.position.distanceTo(_head) < r + 0.2 || m.position.distanceTo(hands[0].world) < r || m.position.distanceTo(hands[1].world) < r) {
+      let got = m.position.distanceTo(_head) < r + 0.2;
+      for (const h of hands) if (!got && h.tracked && m.position.distanceTo(h.world) < r) got = true;
+      if (got) {
         score += 10; sfx.banana(); hands.forEach(h => pulse(h, 0.5, 60));
         placeBanana(m);
       }

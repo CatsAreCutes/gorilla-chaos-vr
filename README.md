@@ -6,7 +6,7 @@ A Gorilla Tag style VR game that runs in the Quest browser. You move by pushing 
 
 1. Put on your Quest 3S and open the page in the **Meta Quest Browser**.
 2. Tap **Enter VR** at the bottom of the page.
-3. Push against the floor, walls, pillars and platforms with your hands to move. Let go in the middle of a swing to launch yourself.
+3. You start on a yellow pad. Reach down, touch the pad with your hands, and pull yourself along. Push down and let go in the middle of a swing to launch yourself.
 
 On a computer you only get a flyover preview, since the game needs VR controllers.
 
@@ -34,9 +34,11 @@ On a computer you only get a flyover preview, since the game needs VR controller
 
 ## How the movement works
 
-Each hand is a small sphere. When a hand is pushed out of a wall, floor or platform, your whole body is moved by that same amount, so the surface stays put and you move. When your last hand lets go, you keep the speed of your swing.
+Each hand is a ball. When a hand touches a wall, floor or platform, it sticks to it, and your body moves the opposite way your hand moves. Drag a hand backward along the ground and you slide forward. Push down and you rise. Move a hand away from the surface to let go. When your last hand lets go, you keep the speed of your swing.
 
-Your body is two spheres, one at your head and one under it, so you cannot walk through things with your torso.
+It works with the controllers and with bare-hand tracking. Hands never sink into a surface.
+
+Your body is two small spheres, one at your head and one just under it. They sit close to your head so your hands can reach the ground without bending far.
 
 ## Files
 
