@@ -690,41 +690,89 @@ function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
 
-  if (mode === 'snow') {                // walk by swinging your arms; the right stick only turns
+  if (mode === 'snow') {
+    /* The camera stays at the player's normal tracked height.
+       Plant a tracked hand on the snow, then move it backward to push the rig forward. */
     let tx = 0;
     for (const h of hands) {
-      const gp = h.src && h.src.gamepad; if (!gp || !gp.axes) continue;
-      if (h.src.handedness === 'right') tx = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+      const gp = h.src && h.src.gamepad;
+      if (!gp || !gp.axes || h.src.handedness !== 'right') continue;
+      tx = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
     }
-    const dz = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
-    const want = -dz(tx) * TURN_SPEED;
-    turnVel += (want - turnVel) * (1 - Math.exp(-9 * dt));
+    const deadzone = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
+    const wantTurn = -deadzone(tx) * TURN_SPEED;
+    turnVel += (wantTurn - turnVel) * (1 - Math.exp(-9 * dt));
     if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
-    /* arm swinging: swing your free arms to walk the way you are facing */
-    let sw = 0, nsw = 0;
-    for (let i = 0; i < 2; i++) {
-      const h = hands[i];
-      if (!handLocal(h, _swp)) { h.swHas = false; continue; }
-      if (h.swHas && gripDown[i] === 0) { sw += _swp.distanceTo(h.swPrev) / dt; nsw++; }
-      h.swPrev.copy(_swp); h.swHas = true;
+
+    let planted = 0;
+    _hp.set(0, 0, 0);
+    _rv.set(0, 0, 0);
+    hands.forEach((h, i) => {
+      h.tracked = handLocal(h, h.local);
+      h.ball.visible = h.tracked;
+      if (!h.tracked) {
+        h.has = false;
+        setHandTouch(h, i, false);
+        return;
+      }
+
+      h.ball.position.copy(h.local);
+      if (!h.has) {
+        h.prev.copy(h.local);
+        h.has = true;
+      }
+      _dl.copy(h.local).sub(h.prev).multiplyScalar(s).applyQuaternion(rig.quaternion);
+      h.prev.copy(h.local);
+      toWorld(h.local, h.world);
+
+      const nearGround = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
+      const touchingSnow = nearGround && _cn.y > 0.6 && stun <= 0 && _dl.dot(_cn) < 0.003 * s;
+      if (touchingSnow) {
+        _hp.sub(_dl);
+        _rv.addScaledVector(_dl, -1 / Math.max(dt, 0.001));
+        planted++;
+      }
+      setHandTouch(h, i, touchingSnow);
+    });
+
+    if (planted > 0) {
+      _hp.multiplyScalar(1 / planted);
+      _hp.y = 0;                         // Snow Yard movement stays level; don't lower the viewpoint.
+      if (_hp.length() > MAX_PUSH * s) _hp.setLength(MAX_PUSH * s);
+      _hp.y = 0;
+      rig.position.add(_hp);
+
+      _rv.multiplyScalar(LAUNCH / planted);
+      _rv.y = 0;
+      launchVel.lerp(_rv, 1 - Math.exp(-14 * dt));
+      vel.set(0, 0, 0);
+      wasTouching = true;
+    } else {
+      if (wasTouching) {
+        vel.copy(launchVel).clampLength(0, MAX_SPEED);
+        launchVel.set(0, 0, 0);
+        wasTouching = false;
+      }
+      vel.y = 0;
+      vel.multiplyScalar(Math.exp(-2.8 * dt));
+      rig.position.addScaledVector(vel, dt);
     }
-    if (nsw) {
-      const sp = THREE.MathUtils.clamp(sw / nsw * 0.9 - 0.35, 0, 3.4);
-      swingSpeed += (sp - swingSpeed) * (1 - Math.exp(-6 * dt));
-    } else swingSpeed *= Math.exp(-6 * dt);
-    if (swingSpeed > 0.05) {
-      camera.getWorldDirection(_hd3); _hd3.y = 0; if (_hd3.lengthSq() < 1e-4) _hd3.set(0, 0, -1); _hd3.normalize();
-      rig.position.addScaledVector(_hd3, swingSpeed * dt);
-    }
-    rig.position.y = 0.02;
+
+    rig.position.y = snow.spawn.y;       // Keep the normal standing POV height.
     snow.bound(rig.position, 0.6);
+    return;
   }
-  if (mode === 'roulette' || mode === 'snow') {            // seated at the table / in the yard: no climbing, only tracking the hands at the table: no climbing, only tracking the hands
+
+  if (mode === 'roulette') {
     hands.forEach(h => {
       h.tracked = handLocal(h, h.local);
       h.ball.visible = h.tracked;
-      if (h.tracked) { h.ball.position.copy(h.local); toWorld(h.local, h.world); }
-      h.has = false; h.touching = false;
+      if (h.tracked) {
+        h.ball.position.copy(h.local);
+        toWorld(h.local, h.world);
+      }
+      h.has = false;
+      h.touching = false;
     });
     return;
   }
