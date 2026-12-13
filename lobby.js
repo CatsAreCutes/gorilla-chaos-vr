@@ -305,6 +305,22 @@ export function buildLobby(handlers) {
   const screenCtx = screenCanvas.getContext('2d');
   const screenTex = new THREE.CanvasTexture(screenCanvas); screenTex.colorSpace = THREE.SRGBColorSpace;
   const screenFace = mesh(new THREE.PlaneGeometry(3.05, 1.85), new THREE.MeshBasicMaterial({ map:screenTex }), 0, 2.15, -0.025, computer);
+  const neonTrim=std({color:'#19eaff',emissive:'#00bde8',emissiveIntensity:1.8,metalness:0.45,roughness:0.25});
+  mesh(new THREE.BoxGeometry(3.18,0.035,0.035),neonTrim,0,3.16,-0.025,computer);
+  mesh(new THREE.BoxGeometry(3.18,0.035,0.035),neonTrim,0,1.14,-0.025,computer);
+  mesh(new THREE.BoxGeometry(0.035,2.02,0.035),neonTrim,-1.59,2.15,-0.025,computer);
+  mesh(new THREE.BoxGeometry(0.035,2.02,0.035),neonTrim,1.59,2.15,-0.025,computer);
+  // Two chunky speaker pods with glowing rings flank the display.
+  for(const sx of [-1.78,1.78]){
+    mesh(new THREE.BoxGeometry(0.25,1.25,0.24),std({color:'#18242b',metalness:0.45,roughness:0.35}),sx,2.15,-0.01,computer);
+    for(const yy of [1.82,2.18,2.52]){
+      const sp=mesh(new THREE.CylinderGeometry(0.075,0.075,0.035,20),std({color:'#263c48',metalness:0.65,roughness:0.3}),sx,yy,0.13,computer);sp.rotation.x=Math.PI/2;
+      const ring=mesh(new THREE.TorusGeometry(0.078,0.012,6,24),std({color:'#00eaff',emissive:'#00bde8',emissiveIntensity:1.2}),sx,yy,0.155,computer);
+    }
+  }
+  for(let i=0;i<5;i++)mesh(new THREE.SphereGeometry(0.035,10,8),new THREE.MeshBasicMaterial({color:['#ff3d7f','#ffe600','#00eaff','#7cff3a','#b44bff'][i]}),-0.55+i*0.28,0.91,0.42,computer);
+  const namePlate=mesh(new THREE.BoxGeometry(1.25,0.18,0.04),std({color:'#111a24',metalness:0.5,roughness:0.35}),0,0.72,0.42,computer);
+
   let computerTab = 'rooms', computerCode = '', computerStatus = 'Connecting to Gorilla Chaos...', computerRooms = [], selectedRoom = '';
   let computerCool = 0;
   const drawComputer = () => {
@@ -376,8 +392,7 @@ export function buildLobby(handlers) {
     const base = mesh(new THREE.BoxGeometry(b.w, b.h, 0.055), std({color:'#101a20',roughness:0.7}), x,y,0.095,computer);
     const cap = mesh(new THREE.BoxGeometry(Math.max(0.12,b.w-0.035),Math.max(0.10,b.h-0.035),0.07), std({color,roughness:0.32,metalness:0.18,emissive:color,emissiveIntensity:0.18}), x,y,0.145,computer);
     const cv=document.createElement('canvas');cv.width=256;cv.height=128;
-    const cx=cv.getContext('2d');cx.fillStyle='#ffffff';cx.font='900  thirtypx Arial';
-    cx.font='900 30px Arial';cx.textAlign='center';cx.textBaseline='middle';cx.shadowColor='#ffffff';cx.shadowBlur=8;
+    const cx=cv.getContext('2d');cx.fillStyle='#ffffff';cx.font='900 30px Arial';cx.textAlign='center';cx.textBaseline='middle';cx.shadowColor='#ffffff';cx.shadowBlur=8;
     cx.fillText(buttonNames[i],128,64);
     const tx=new THREE.CanvasTexture(cv);tx.colorSpace=THREE.SRGBColorSpace;
     mesh(new THREE.PlaneGeometry(Math.max(0.10,b.w-0.09),Math.max(0.08,b.h-0.075)),new THREE.MeshBasicMaterial({map:tx,transparent:true}),x,y,0.182,computer);
