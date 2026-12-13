@@ -292,6 +292,104 @@ export function buildLobby(handlers) {
   lobby.btnSnow = button('SNOW YARD', 2.2, 0.42, 0, -1.28, '#1d6fa5', () => handlers.onSnow && handlers.onSnow());
   panel.updateMatrixWorld(true);
 
+  /* ---------- physical multiplayer computer ---------- */
+  const computer = new THREE.Group(); computer.position.set(0, 0, -9.4); group.add(computer);
+  mesh(new THREE.BoxGeometry(3.5, 0.16, 1.8), darkWood, 0, 0.86, 0.35, computer);
+  mesh(new THREE.BoxGeometry(0.22, 1.25, 0.22), darkWood, 0, 0.32, 0.72, computer);
+  mesh(new THREE.BoxGeometry(0.8, 0.12, 0.65), darkWood, 0, 0.08, 0.72, computer);
+  const screenFrame = mesh(new THREE.BoxGeometry(3.25, 2.05, 0.16), darkWood, 0, 2.15, -0.12, computer);
+  const screenCanvas = document.createElement('canvas'); screenCanvas.width = 800; screenCanvas.height = 500;
+  const screenCtx = screenCanvas.getContext('2d');
+  const screenTex = new THREE.CanvasTexture(screenCanvas); screenTex.colorSpace = THREE.SRGBColorSpace;
+  const screenFace = mesh(new THREE.PlaneGeometry(3.05, 1.85), new THREE.MeshBasicMaterial({ map:screenTex }), 0, 2.15, -0.025, computer);
+  let computerTab = 'rooms', computerCode = '', computerStatus = 'Connecting to Gorilla Chaos...', computerRooms = [], selectedRoom = '';
+  let computerCool = 0;
+  const drawComputer = () => {
+    const c = screenCtx; c.clearRect(0,0,800,500); c.fillStyle = '#10251e'; c.fillRect(0,0,800,500);
+    c.fillStyle = '#3dff7a'; c.font = '900 36px Arial'; c.fillText('GORILLA CHAOS COMPUTER', 28, 48);
+    c.fillStyle = '#d7ffe4'; c.font = '22px Arial'; c.fillText(computerTab === 'rooms' ? 'ROOMS' : 'SETTINGS', 30, 88);
+    c.fillStyle = '#193b2d'; c.fillRect(24,105,752,52);
+    c.fillStyle = '#ffffff'; c.font = '24px Arial'; c.fillText('ROOM CODE: ' + (computerCode || '------'), 40, 140);
+    if (computerTab === 'rooms') {
+      c.font = 'bold 20px Arial'; c.fillStyle = '#ffe36e'; c.fillText('PUBLIC ROOMS  (touch a room to join)', 30, 194);
+      c.font = '18px Arial'; c.fillStyle = '#e9fff0';
+      if (!computerRooms.length) c.fillText('No public rooms found. Touch REFRESH to search.', 36, 232);
+      computerRooms.slice(0,3).forEach((r,i) => {
+        const y = 232 + i*58; c.fillStyle = selectedRoom === r.code ? '#315c45' : '#1b3329'; c.fillRect(28,y-28,744,48);
+        c.fillStyle = '#ffffff'; c.fillText(r.code + '   ' + r.players + '/' + r.capacity + ' players   ' + r.mode.toUpperCase() + '   ' + r.openSeats + ' open', 42,y+3);
+      });
+      c.fillStyle = '#9affb4'; c.font = '17px Arial'; c.fillText('Touch a listed room to join. Use the keyboard to enter a private code.', 30, 438);
+    } else {
+      c.fillStyle = '#ffffff'; c.font = '21px Arial';
+      c.fillText('Public rooms appear in the browser.', 34, 190);
+      c.fillText('Private rooms only join with their room code.', 34, 230);
+      c.fillText('Rooms support up to 8 players.', 34, 270);
+      c.fillText('Players can join while a game is running', 34, 310);
+      c.fillText('if there is an open seat.', 34, 342);
+    }
+    c.fillStyle = '#ffe36e'; c.font = '18px Arial'; c.fillText(computerStatus.slice(0,76), 30, 478);
+    screenTex.needsUpdate = true;
+  };
+  const keyboard = new THREE.Group(); keyboard.position.set(0,0.97,0.92); computer.add(keyboard);
+  mesh(new THREE.BoxGeometry(3.0,0.12,1.55), std({color:'#252a2a',roughness:0.7}), 0,0,0,keyboard);
+  const keyRows = ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM<'];
+  const keyMeshes = [];
+  keyRows.forEach((row,ri) => [...row].forEach((ch,ci) => {
+    const x = (ci-(row.length-1)/2)*0.285, z = (ri-1.5)*0.32;
+    const key = mesh(new THREE.BoxGeometry(0.24,0.07,0.26), std({color:'#59615d',roughness:0.55}), x,0.09,z,keyboard);
+    const cv = document.createElement('canvas'); cv.width=128; cv.height=128;
+    const cx=cv.getContext('2d'); cx.fillStyle='#ffffff'; cx.font='bold 70px Arial'; cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText(ch==='<'?'⌫':ch,64,66);
+    const tx=new THREE.CanvasTexture(cv); tx.colorSpace=THREE.SRGBColorSpace;
+    mesh(new THREE.PlaneGeometry(0.19,0.19),new THREE.MeshBasicMaterial({map:tx}),x,0.128,z,keyboard);
+    keyMeshes.push({x,z,ch});
+  }));
+  const screenButtons = [
+    {x:-1.15,y:0.65,w:0.7,h:0.25,action:'rooms'},
+    {x:-0.35,y:0.65,w:0.9,h:0.25,action:'settings'},
+    {x:0.65,y:0.65,w:0.85,h:0.25,action:'refresh'},
+    {x:-1.0,y:-0.63,w:0.9,h:0.25,action:'public'},
+    {x:0,y:-0.63,w:0.9,h:0.25,action:'private'},
+    {x:1.0,y:-0.63,w:0.9,h:0.25,action:'join'},
+    {x:0,y:-0.88,w:0.9,h:0.18,action:'leave'}
+  ];
+  const _screenPoint = new THREE.Vector3(), _keyPoint = new THREE.Vector3();
+  function computerAction(action) {
+    if (action === 'rooms' || action === 'settings') computerTab = action;
+    else if (action === 'refresh') { computerStatus='Searching public rooms...'; handlers.onNetwork?.('refresh'); }
+    else if (action === 'public') { computerStatus='Creating public room...'; handlers.onNetwork?.('create-public'); }
+    else if (action === 'private') { computerStatus='Creating private room...'; handlers.onNetwork?.('create-private'); }
+    else if (action === 'join') { if (computerCode.length === 6) { computerStatus='Joining '+computerCode+'...'; handlers.onNetwork?.('join',computerCode); } else computerStatus='Enter a 6-character room code first.'; }
+    else if (action === 'leave') { handlers.onNetwork?.('leave'); computerStatus='Leaving room...'; }
+    drawComputer();
+  }
+  drawComputer();
+  lobby.setMultiplayerStatus = status => { computerStatus=status; drawComputer(); };
+  lobby.setRooms = rooms => { computerRooms=rooms; computerStatus=rooms.length+' public room(s) found'; drawComputer(); };
+  lobby.touchComputer = (points,dt) => {
+    computerCool=Math.max(0,computerCool-dt);
+    for (const p of points) {
+      _screenPoint.copy(p); computer.worldToLocal(_screenPoint);
+      if (computerCool<=0 && Math.abs(_screenPoint.z+0.025)<0.22 && Math.abs(_screenPoint.x)<1.55 && Math.abs(_screenPoint.y-2.15)<0.94) {
+        const sx=_screenPoint.x, sy=_screenPoint.y-2.15;
+        let hit=false;
+        for (const b of screenButtons) if (Math.abs(sx-b.x)<b.w/2 && Math.abs(sy-b.y)<b.h/2) { computerAction(b.action); hit=true; break; }
+        if (!hit && sy<0.48 && sy>0.08 && sx>-1.45 && sx<1.45) {
+          const idx=Math.floor((sy<0.1?0:0)); // code field selection is intentionally screen-touch safe
+          computerStatus='Use the physical keyboard below to enter the code.'; drawComputer();
+        } else if (!hit && computerTab==='rooms' && sy<0.15 && sy>-0.55) {
+          const row=Math.floor((0.15-sy)/0.23);
+          if (computerRooms[row]) { selectedRoom=computerRooms[row].code; computerCode=selectedRoom; computerStatus='Selected '+selectedRoom+' - touch JOIN'; drawComputer(); }
+        }
+        if (hit || sy<0.48) computerCool=0.35;
+      }
+      _keyPoint.copy(p); keyboard.worldToLocal(_keyPoint);
+      if (computerCool<=0 && Math.abs(_keyPoint.y-0.16)<0.18 && Math.abs(_keyPoint.x)<1.55 && Math.abs(_keyPoint.z)<0.75) {
+        const k=keyMeshes.find(v=>Math.abs(_keyPoint.x-v.x)<0.14 && Math.abs(_keyPoint.z-v.z)<0.15);
+        if (k) { if (k.ch==='<') computerCode=computerCode.slice(0,-1); else if (computerCode.length<6) computerCode+=k.ch; computerStatus='Room code: '+(computerCode||'------'); drawComputer(); computerCool=0.22; }
+      }
+    }
+  };
+
   /* ---------- chaos portal (east wall) ---------- */
   const portal = new THREE.Group(); portal.position.set(H - 0.1, 1.7, 3.5); portal.rotation.y = -Math.PI / 2; group.add(portal);
   const swirl = tex(512, 512, (x, w, h) => {
@@ -340,6 +438,7 @@ export function buildLobby(handlers) {
           if (Math.abs(_lp.x - bx) < b.w / 2 + 0.05 && Math.abs(_lp.y - by) < b.h / 2 + 0.05) { b.cool = 0.7; b.flash = 0.25; audio.cock(); b.onPress(); }
         }
       }
+      lobby.touchComputer([p], dt);
       _lp.copy(p); portal.worldToLocal(_lp);
       if (portalCool <= 0 && _lp.x * _lp.x + _lp.y * _lp.y < 1.5 * 1.5 && Math.abs(_lp.z) < 0.5) { portalCool = 2; audio.bell(); handlers.onChaos(); }
     }
