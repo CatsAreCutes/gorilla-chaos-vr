@@ -343,12 +343,12 @@ export function buildLobby(handlers) {
   const keyMeshes = [];
   keyRows.forEach((row,ri) => [...row].forEach((ch,ci) => {
     const x = (ci-(row.length-1)/2)*0.285, z = (ri-1.5)*0.32;
-    const key = mesh(new THREE.BoxGeometry(0.24,0.07,0.26), std({color:'#59615d',roughness:0.55}), x,0.09,z,keyboard);
+    const key = mesh(new THREE.BoxGeometry(0.24,0.07,0.26), std({color:['#59615d','#355c75','#72518e','#47734c'][(ri+ci)%4],roughness:0.45,metalness:0.12}), x,0.09,z,keyboard);
     const cv = document.createElement('canvas'); cv.width=128; cv.height=128;
     const cx=cv.getContext('2d'); cx.fillStyle='#ffffff'; cx.font='bold 70px Arial'; cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText(ch==='<'?'⌫':ch,64,66);
     const tx=new THREE.CanvasTexture(cv); tx.colorSpace=THREE.SRGBColorSpace;
     mesh(new THREE.PlaneGeometry(0.19,0.19),new THREE.MeshBasicMaterial({map:tx}),x,0.128,z,keyboard);
-    keyMeshes.push({x,z,ch});
+    keyMeshes.push({x,z,ch,key,homeY:0.09,flash:0});
   }));
   const screenButtons = [
     {x:-1.15,y:0.33,w:0.7,h:0.25,action:'rooms'},
@@ -369,31 +369,21 @@ export function buildLobby(handlers) {
   addSolid(0, 0.601, -8.829, 1.86, 0.10, 0.60, 'computer-keyboard');
 
   // Small 3D square keys/buttons sit in front of the display. Each has its own press animation.
+  const buttonNames = ['ROOMS','SETTINGS','REFRESH','CREATE PUBLIC','CREATE PRIVATE','JOIN','SOLO','MULTIPLAYER','LEAVE'];
   const physicalButtons = screenButtons.map((b, i) => {
     const x = b.x, y = 2.15 + b.y;
     const color = ['#286b48','#31547a','#31547a','#286b48','#31547a','#286b48','#286b48','#31547a','#7a3040'][i];
-    const base = mesh(new THREE.BoxGeometry(b.w, b.h, 0.055), std({color:'#17231d',roughness:0.7}), x,y,0.095,computer);
-    const cap = mesh(new THREE.BoxGeometry(Math.max(0.12,b.w-0.035),Math.max(0.10,b.h-0.035),0.07), std({color,roughness:0.42,metalness:0.08}), x,y,0.145,computer);
+    const base = mesh(new THREE.BoxGeometry(b.w, b.h, 0.055), std({color:'#101a20',roughness:0.7}), x,y,0.095,computer);
+    const cap = mesh(new THREE.BoxGeometry(Math.max(0.12,b.w-0.035),Math.max(0.10,b.h-0.035),0.07), std({color,roughness:0.32,metalness:0.18,emissive:color,emissiveIntensity:0.18}), x,y,0.145,computer);
+    const cv=document.createElement('canvas');cv.width=256;cv.height=128;
+    const cx=cv.getContext('2d');cx.fillStyle='#ffffff';cx.font='900  thirtypx Arial';
+    cx.font='900 30px Arial';cx.textAlign='center';cx.textBaseline='middle';cx.shadowColor='#ffffff';cx.shadowBlur=8;
+    cx.fillText(buttonNames[i],128,64);
+    const tx=new THREE.CanvasTexture(cv);tx.colorSpace=THREE.SRGBColorSpace;
+    mesh(new THREE.PlaneGeometry(Math.max(0.10,b.w-0.09),Math.max(0.08,b.h-0.075)),new THREE.MeshBasicMaterial({map:tx,transparent:true}),x,y,0.182,computer);
     cap.userData.homeZ=0.145; cap.userData.action=b.action;
     return {def:b,base,cap,pressed:0};
   });
-  // Four articulated finger guides: each finger has three box segments and bends on contact.
-  const fingerRigs = [];
-  for (let h=0;h<2;h++) {
-    const rig = new THREE.Group(); computer.add(rig);
-    const fingers=[];
-    for(let j=0;j<4;j++){
-      const root=new THREE.Group(); root.position.set((j-1.5)*0.105,0,0); rig.add(root);
-      const mats=std({color:'#c88f70',roughness:0.82});
-      const a=mesh(new THREE.BoxGeometry(0.065,0.075,0.15),mats,0,0,0.075,root);
-      const joint=new THREE.Group(); joint.position.set(0,0,0.15); root.add(joint);
-      mesh(new THREE.BoxGeometry(0.06,0.068,0.12),mats,0,0,0.06,joint);
-      const tip=new THREE.Group(); tip.position.set(0,0,0.12); joint.add(tip);
-      mesh(new THREE.BoxGeometry(0.055,0.06,0.09),mats,0,0,0.045,tip);
-      fingers.push({root,joint,tip});
-    }
-    rig.visible=false; fingerRigs.push({rig,fingers,amount:0});
-  }
   const _screenPoint = new THREE.Vector3(), _keyPoint = new THREE.Vector3();
   function computerAction(action) {
     if (action === 'rooms' || action === 'settings') computerTab = action;
@@ -418,7 +408,7 @@ export function buildLobby(handlers) {
         for (const pb of physicalButtons) {
           const b=pb.def;
           if (Math.abs(sx-b.x)<b.w/2 && Math.abs(sy-b.y)<b.h/2 && Math.abs(_screenPoint.z-0.145)<0.20) {
-            pb.pressed=0.14; pb.cap.position.z=0.105; const fr=fingerRigs[0]; fr.rig.position.set(sx,2.15+sy,0.19); fr.amount=1; fr.rig.visible=true; computerAction(b.action); hit=true; break;
+            pb.pressed=0.14; pb.cap.position.z=0.105; computerAction(b.action); hit=true; break;
           }
         }
         if (!hit && computerTab==='rooms' && sy<0.15 && sy>-0.55) {
@@ -432,7 +422,7 @@ export function buildLobby(handlers) {
       _keyPoint.copy(p); keyboard.worldToLocal(_keyPoint);
       if (computerCool<=0 && Math.abs(_keyPoint.y-0.16)<0.18 && Math.abs(_keyPoint.x)<1.55 && Math.abs(_keyPoint.z)<0.75) {
         const k=keyMeshes.find(v=>Math.abs(_keyPoint.x-v.x)<0.14 && Math.abs(_keyPoint.z-v.z)<0.15);
-        if (k) { const fr=fingerRigs[0]; fr.rig.position.set(_keyPoint.x,0.16,_keyPoint.z+0.12); fr.amount=1; fr.rig.visible=true; if (k.ch==='<') computerCode=computerCode.slice(0,-1); else if (computerCode.length<6) computerCode+=k.ch; computerStatus='Room code: '+(computerCode||'------'); drawComputer(); computerCool=0.22; }
+        if (k) { k.flash=0.12; k.key.position.y=0.055; if (k.ch==='<') computerCode=computerCode.slice(0,-1); else if (computerCode.length<6) computerCode+=k.ch; computerStatus='Room code: '+(computerCode||'------'); drawComputer(); computerCool=0.22; }
       }
     }
   };
@@ -496,14 +486,7 @@ export function buildLobby(handlers) {
       pb.pressed=Math.max(0,pb.pressed-dt);
       pb.cap.position.z=pb.cap.userData.homeZ-(pb.pressed>0?0.045:0);
     }
-    for (const fr of fingerRigs) {
-      fr.amount=Math.max(0,fr.amount-dt*5);
-      for(const finger of fr.fingers) {
-        finger.joint.rotation.x=-fr.amount*0.9;
-        finger.tip.rotation.x=-fr.amount*0.55;
-      }
-      fr.rig.visible=fr.amount>0.02;
-    }
+    for(const k of keyMeshes){k.flash=Math.max(0,k.flash-dt);k.key.position.y=k.homeY-(k.flash>0?0.035:0);}
     fireLight.intensity = 8 + 2.5 * Math.sin(time * 11) + 1.5 * Math.sin(time * 27);
     tw -= dt;
     if (tw <= 0) {
