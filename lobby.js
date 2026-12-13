@@ -412,13 +412,13 @@ export function buildLobby(handlers) {
     computerCool=Math.max(0,computerCool-dt);
     for (const p of points) {
       _screenPoint.copy(p); computer.worldToLocal(_screenPoint);
-      if (computerCool<=0 && Math.abs(_screenPoint.z+0.025)<0.22 && Math.abs(_screenPoint.x)<1.55 && Math.abs(_screenPoint.y-2.15)<0.94) {
+      if (computerCool<=0 && Math.abs(_screenPoint.z-0.145)<0.20 && Math.abs(_screenPoint.x)<1.55 && Math.abs(_screenPoint.y-2.15)<0.94) {
         const sx=_screenPoint.x, sy=_screenPoint.y-2.15;
         let hit=false;
         for (const pb of physicalButtons) {
           const b=pb.def;
           if (Math.abs(sx-b.x)<b.w/2 && Math.abs(sy-b.y)<b.h/2 && Math.abs(_screenPoint.z-0.145)<0.20) {
-            pb.pressed=0.14; pb.cap.position.z=0.105; computerAction(b.action); hit=true; break;
+            pb.pressed=0.14; pb.cap.position.z=0.105; const fr=fingerRigs[0]; fr.rig.position.set(sx,2.15+sy,0.19); fr.amount=1; fr.rig.visible=true; computerAction(b.action); hit=true; break;
           }
         }
         if (!hit && computerTab==='rooms' && sy<0.15 && sy>-0.55) {
@@ -432,7 +432,7 @@ export function buildLobby(handlers) {
       _keyPoint.copy(p); keyboard.worldToLocal(_keyPoint);
       if (computerCool<=0 && Math.abs(_keyPoint.y-0.16)<0.18 && Math.abs(_keyPoint.x)<1.55 && Math.abs(_keyPoint.z)<0.75) {
         const k=keyMeshes.find(v=>Math.abs(_keyPoint.x-v.x)<0.14 && Math.abs(_keyPoint.z-v.z)<0.15);
-        if (k) { if (k.ch==='<') computerCode=computerCode.slice(0,-1); else if (computerCode.length<6) computerCode+=k.ch; computerStatus='Room code: '+(computerCode||'------'); drawComputer(); computerCool=0.22; }
+        if (k) { const fr=fingerRigs[0]; fr.rig.position.set(_keyPoint.x,0.16,_keyPoint.z+0.12); fr.amount=1; fr.rig.visible=true; if (k.ch==='<') computerCode=computerCode.slice(0,-1); else if (computerCode.length<6) computerCode+=k.ch; computerStatus='Room code: '+(computerCode||'------'); drawComputer(); computerCool=0.22; }
       }
     }
   };
