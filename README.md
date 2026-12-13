@@ -135,3 +135,14 @@ The included `render.yaml` can also be used as a Blueprint. The room list and ro
 ## Wrist menu
 
 Press **X or Y on the left controller** to open a small menu next to your left hand, from any map. Poke its buttons with your right hand: start or stop roulette, bots - and +, gore, music, snow yard, chaos, back to the lodge, or close. Press X or Y again to close it.
+
+
+## Sled Hill
+
+Touch **SLED HILL** on the lodge menu or select it from the wrist menu. This is a separate first-person sled ride, so the Snow Yard and Chaos arena remain unchanged.
+
+- Five downhill sections get progressively longer and steeper. The fifth hill is the tallest and steepest.
+- Move both hands to the left or right of your view to steer the sled across the slope. The ride accelerates downhill automatically.
+- The final section is a large launch ramp. You fly off the end and land on the snow below.
+- After landing, press the trigger to ride again or squeeze grip to return to the lodge.
+- The sled is a solo ride at present; multiplayer shares player positions and the selected room mode, but does not yet synchronize sled physics.
