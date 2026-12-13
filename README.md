@@ -103,3 +103,26 @@ Touch **SNOW YARD** on the lodge panel. Controllers are needed.
 - Stack a big ball, a medium ball and a small ball to make a snowman with a hat, nose, eyes and scarf. A fast snowball knocks a snowman apart.
 - Eight legless gorilla bots in Santa hats knuckle-walk around the yard on swinging arms. They leave you alone until you hit one, then that bot throws snowballs back. Three hits knock a bot out for a few seconds. The HUD counts your KOs, the hits you took and your snowmen.
 - Walk into the green LODGE door to go back.
+
+
+## Multiplayer server foundation
+
+The repository now includes a Node.js WebSocket room server.
+
+- `server.js` serves the game and hosts real-time rooms.
+- `package.json` installs the WebSocket dependency and starts the server.
+- `render.yaml` describes a Render Node web service.
+- Rooms support public browsing, private six-character room codes, host ownership, up to 12 players, and joining an active room when a seat is open.
+- Multiplayer room mode selection is limited to the shared game modes. Bot selection is a solo-only feature and is not part of the room protocol.
+
+### Deploying the server on Render
+
+The multiplayer backend must run as a **Node Web Service**, not as a Static Site. In Render, create a Web Service from this repository and use:
+
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/health`
+
+The included `render.yaml` can also be used as a Blueprint. The room list and room state currently live in server memory, so rooms reset when the service restarts or redeploys.
+
+**Implementation status:** this is the server foundation only. The VR lobby computer, room-browser interface, player avatars, and synchronization of each mode's gameplay objects still need to be connected and tested in Quest Browser. The current server does not make the existing game multiplayer by itself.
