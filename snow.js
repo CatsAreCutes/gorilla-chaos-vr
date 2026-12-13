@@ -349,8 +349,8 @@ export function createSnowYard({ ui, botCount = 8 }) {
       h.v.lerp(nv, 1 - Math.exp(-18 * dt));
       if (s.held && !h.held) {                       // grip pressed
         let near = null, nd = 1e9;
-        for (const b of balls) if (b.alive && b.held < 0 && b.r <= 0.3) { const d = b.pos.distanceTo(h.pos) - b.r; if (d < 0.14 && d < nd) { near = b; nd = d; } }
-        if (near) { if (near.under) { collapse(near); } near.held = i; near.thrown = false; h.ball = near; audio.cock(); ui.haptic(i, 0.3, 40); }
+        for (const b of balls) if (b.alive && b.held < 0) { const d = b.pos.distanceTo(h.pos) - b.r; if (d < 0.22 && d < nd) { near = b; nd = d; } }
+        if (near) { if (near.under || near.over) collapse(near); near.held = i; near.thrown = false; h.ball = near; audio.cock(); ui.haptic(i, 0.3, 40); }
         else if (h.pos.y < 0.3) { const b = newBall(h.pos, 0.09); b.held = i; h.ball = b; audio.cock(); ui.haptic(i, 0.5, 60); splat(h.pos, 4, 1.2, 0.02); }
       } else if (!s.held && h.held && h.ball) {      // grip released: throw
         const b = h.ball; b.held = -1; h.ball = null;
