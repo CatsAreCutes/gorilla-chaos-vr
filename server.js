@@ -12,7 +12,7 @@ const MAX_PLAYERS = 12;
 const MAX_MESSAGE = 16_384;
 const rooms = new Map();
 const sockets = new Map();
-const MODES = new Set(['lobby', 'chaos', 'snow', 'chance']);
+const MODES = new Set(['lobby', 'chaos', 'snow', 'sled', 'chance']);
 const MIME = {
   '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
   '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8',
