@@ -322,10 +322,10 @@ const hands = [0, 1].map(i => {
 /* Visible tracked-hand model: every finger segment follows the Quest's real joint transforms. */
 const fingerChains = [
   ['thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip'],
-  ['index-finger-metacarpal','index-finger-proximal','index-finger-intermediate','index-finger-distal','index-finger-tip'],
-  ['middle-finger-metacarpal','middle-finger-proximal','middle-finger-intermediate','middle-finger-distal','middle-finger-tip'],
-  ['ring-finger-metacarpal','ring-finger-proximal','ring-finger-intermediate','ring-finger-distal','ring-finger-tip'],
-  ['pinky-finger-metacarpal','pinky-finger-proximal','pinky-finger-intermediate','pinky-finger-distal','pinky-finger-tip']
+  ['index-finger-metacarpal','index-finger-phalanx-proximal','index-finger-phalanx-intermediate','index-finger-phalanx-distal','index-finger-tip'],
+  ['middle-finger-metacarpal','middle-finger-phalanx-proximal','middle-finger-phalanx-intermediate','middle-finger-phalanx-distal','middle-finger-tip'],
+  ['ring-finger-metacarpal','ring-finger-phalanx-proximal','ring-finger-phalanx-intermediate','ring-finger-phalanx-distal','ring-finger-tip'],
+  ['pinky-finger-metacarpal','pinky-finger-phalanx-proximal','pinky-finger-phalanx-intermediate','pinky-finger-phalanx-distal','pinky-finger-tip']
 ];
 const handSkin = new THREE.MeshStandardMaterial({color:'#bd896b',roughness:0.78});
 const handJointGeo = new THREE.SphereGeometry(0.017,10,8);
@@ -840,16 +840,17 @@ function stepVR(dt) {
     h.tracked = handLocal(h, h.local);
     if (!h.tracked) {
       h.has = false; h.ball.visible = false;
+      updateTrackedHandModel(h);
       setHandTouch(h, i, false);
       return;
     }
     h.ball.visible = !h.src?.hand;
     h.ball.position.copy(h.local);
-    updateTrackedHandModel(h);
     if (!h.has) { h.prev.copy(h.local); h.has = true; }
     _dl.copy(h.local).sub(h.prev).multiplyScalar(s).applyQuaternion(rig.quaternion);   // how far the hand moved, in the world
     h.prev.copy(h.local);
     toWorld(h.local, h.world);
+    updateTrackedHandModel(h);
     const near = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
     const touching = near && stun <= 0 && _dl.dot(_cn) < 0.003 * s;   // moving away from the surface means you let go
     if (touching) {
