@@ -262,7 +262,7 @@ export function buildLobby(handlers) {
   mesh(new THREE.PlaneGeometry(4.6, 0.99), new THREE.MeshBasicMaterial({ map: signTex }), 7.2, 3.6, -H + 0.04);
 
   /* ---------- control panel (west wall) ---------- */
-  const panel = new THREE.Group(); panel.position.set(-H + 0.06, 1.7, 3.5); panel.rotation.y = Math.PI / 2; group.add(panel);
+  const panel = new THREE.Group(); panel.position.set(-H + 0.06, 1.9, 3.5); panel.rotation.y = Math.PI / 2; group.add(panel);
   mesh(new THREE.BoxGeometry(2.6, 3.65, 0.1), std({ color: '#3a1f10', roughness: 0.5 }), 0, 0, -0.02, panel);
   const titleTex = tex(512, 90, (x, w, h) => { x.fillStyle = '#d9b44a'; x.font = '900 52px "Arial Black",Impact,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('LODGE MENU', w / 2, h / 2); });
   mesh(new THREE.PlaneGeometry(2.3, 0.4), new THREE.MeshBasicMaterial({ map: titleTex, transparent: true }), 0, 1.43, 0.04, panel);
@@ -283,14 +283,14 @@ export function buildLobby(handlers) {
     };
     b.setLabel(label); buttons.push(b); return b;
   }
-  lobby.btnStart = button('START ROULETTE', 2.2, 0.46, 0, 0.48, '#b3121f', () => handlers.onRoulette());
-  const botsMinus = button('-', 0.5, 0.4, -0.85, -0.08, '#1d4f9a', () => handlers.onBots(-1));
-  lobby.btnBots = button('BOTS: 8', 1.0, 0.4, 0, -0.08, '#35302c', null, false);
-  const botsPlus = button('+', 0.5, 0.4, 0.85, -0.08, '#1d4f9a', () => handlers.onBots(1));
-  lobby.btnGore = button('GORE: ON', 2.2, 0.4, 0, -0.62, '#6b1a2c', () => handlers.onGore());
-  lobby.btnMusic = button('MUSIC: ON', 2.2, 0.38, 0, 1.02, '#1f6b3a', () => handlers.onMusic && handlers.onMusic());
-  lobby.btnSnow = button('SNOW YARD', 2.2, 0.38, 0, -1.15, '#1d6fa5', () => handlers.onSnow && handlers.onSnow());
-  lobby.btnSled = button('SLED HILL', 2.2, 0.38, 0, -1.64, '#267aa6', () => handlers.onSled && handlers.onSled());
+  lobby.btnStart = button('START ROULETTE', 2.2, 0.46, 0, 0.62, '#b3121f', () => handlers.onRoulette());
+  const botsMinus = button('-', 0.5, 0.4, -0.85, 0.1, '#1d4f9a', () => handlers.onBots(-1));
+  lobby.btnBots = button('BOTS: 8', 1.0, 0.4, 0, 0.1, '#35302c', null, false);
+  const botsPlus = button('+', 0.5, 0.4, 0.85, 0.1, '#1d4f9a', () => handlers.onBots(1));
+  lobby.btnGore = button('GORE: ON', 2.2, 0.4, 0, -0.4, '#6b1a2c', () => handlers.onGore());
+  lobby.btnMusic = button('MUSIC: ON', 2.2, 0.38, 0, 1.15, '#1f6b3a', () => handlers.onMusic && handlers.onMusic());
+  lobby.btnSnow = button('SNOW YARD', 2.2, 0.38, 0, -0.92, '#1d6fa5', () => handlers.onSnow && handlers.onSnow());
+  lobby.btnSled = button('SLED HILL', 2.2, 0.38, 0, -1.43, '#267aa6', () => handlers.onSled && handlers.onSled());
   panel.updateMatrixWorld(true);
 
   /* ---------- physical multiplayer computer ---------- */
