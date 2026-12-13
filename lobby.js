@@ -326,6 +326,8 @@ export function buildLobby(handlers) {
       c.fillText('Rooms support up to 8 players.', 34, 270);
       c.fillText('Players can join while a game is running', 34, 310);
       c.fillText('if there is an open seat.', 34, 342);
+      c.fillStyle='#276b45'; c.fillRect(105,365,220,38); c.fillStyle='#fff'; c.fillText('SOLO MODE',145,391);
+      c.fillStyle='#31547a'; c.fillRect(445,365,220,38); c.fillStyle='#fff'; c.fillText('MULTIPLAYER',475,391);
     }
     const labels = [['ROOMS',30,160, '#276b45'],['SETTINGS',190,160,'#31547a'],['REFRESH',520,160,'#31547a'],['CREATE PUBLIC',30,430,'#276b45'],['CREATE PRIVATE',297,430,'#31547a'],['JOIN',592,430,'#276b45'],['LEAVE',330,485,'#7a3040']];
     for (const [label,x,y,col] of labels) { c.fillStyle=col; c.fillRect(x,y-26,label==='CREATE PUBLIC'||label==='CREATE PRIVATE'?205:140,34); c.fillStyle='#ffffff'; c.font='bold 16px Arial'; c.fillText(label,x+8,y-3); }
@@ -352,6 +354,8 @@ export function buildLobby(handlers) {
     {x:-1.0,y:-0.63,w:0.9,h:0.25,action:'public'},
     {x:0,y:-0.63,w:0.9,h:0.25,action:'private'},
     {x:1.0,y:-0.63,w:0.9,h:0.25,action:'join'},
+    {x:-0.55,y:-0.42,w:0.85,h:0.22,action:'solo'},
+    {x:0.65,y:-0.42,w:0.95,h:0.22,action:'multiplayer'},
     {x:0,y:-0.88,w:0.9,h:0.18,action:'leave'}
   ];
   const _screenPoint = new THREE.Vector3(), _keyPoint = new THREE.Vector3();
@@ -362,6 +366,7 @@ export function buildLobby(handlers) {
     else if (action === 'private') { computerStatus='Creating private room...'; handlers.onNetwork?.('create-private'); }
     else if (action === 'join') { if (computerCode.length === 6) { computerStatus='Joining '+computerCode+'...'; handlers.onNetwork?.('join',computerCode); } else computerStatus='Enter a 6-character room code first.'; }
     else if (action === 'leave') { handlers.onNetwork?.('leave'); computerStatus='Leaving room...'; }
+    else if (action === 'solo' || action === 'multiplayer') { handlers.onNetwork?.(action); computerStatus=action==='solo'?'Solo mode selected.':'Multiplayer selected. Create or join a room.'; }
     drawComputer();
   }
   drawComputer();
