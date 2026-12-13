@@ -968,6 +968,7 @@ function tick(dt, presenting) {
   }
 
   if (presenting) stepVR(dt); else preview();
+  updateBody(presenting && mode === 'snow');
   updateCocos(dt, presenting);
   if (mode !== 'chaos') {
     if (mode === 'snow') snow.update(dt, time);
@@ -997,6 +998,38 @@ function syncMusic() {
   if (musicWanted && mode !== 'chaos' && renderer.xr.isPresenting) { music.setVolume(mode === 'roulette' ? 0.3 : mode === 'snow' ? 0.35 : 0.5); music.start(); }
   else music.stop();
 }
+/* ---------- your own gorilla body, standing on the ground in the snow yard ---------- */
+const fur = new THREE.MeshStandardMaterial({ color: '#4a382e', roughness: 0.95 });
+const bodyG = new THREE.Group(); bodyG.visible = false; scene.add(bodyG);
+const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fur); bodyG.add(torso);
+const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#6b5546', roughness: 1 })); bodyG.add(chestPatch);
+const armGeo = new THREE.CylinderGeometry(0.06, 0.08, 1, 8);
+const armMesh = [0, 1].map(() => { const m = new THREE.Mesh(armGeo, fur); bodyG.add(m); return m; });
+const _by = new THREE.Vector3(), _bf = new THREE.Vector3(), _br = new THREE.Vector3(), _bs = new THREE.Vector3(), _bd = new THREE.Vector3(), _bq = new THREE.Quaternion();
+function updateBody(on) {
+  bodyG.visible = on;
+  if (!on) return;
+  toWorld(camera.position, _by);
+  camera.getWorldDirection(_bf); _bf.y = 0; if (_bf.lengthSq() < 1e-4) _bf.set(0, 0, -1); _bf.normalize();
+  _br.set(-_bf.z, 0, _bf.x);
+  const top = Math.max(0.5, _by.y - 0.22), gy = rig.position.y;
+  /* the torso sits on the ground and reaches up under your head, so crouching folds it down with you */
+  const bx = _by.x - _bf.x * 0.12, bz = _by.z - _bf.z * 0.12;
+  torso.position.set(bx, gy + top / 2, bz); torso.scale.set(0.3, top / 2, 0.24); torso.rotation.y = Math.atan2(_bf.x, _bf.z);
+  chestPatch.position.set(bx + _bf.x * 0.13, gy + top * 0.6, bz + _bf.z * 0.13); chestPatch.scale.set(0.2, top * 0.26, 0.14); chestPatch.rotation.y = torso.rotation.y;
+  hands.forEach((h, i) => {
+    const arm = armMesh[i];
+    if (!h.tracked) { arm.visible = false; return; }
+    arm.visible = true;
+    const side = i === 0 ? -1 : 1;
+    _bs.set(bx + _br.x * 0.3 * side, gy + top * 0.82, bz + _br.z * 0.3 * side);
+    _bd.copy(h.world).sub(_bs);
+    const len = _bd.length(); if (len < 1e-4) return;
+    arm.position.copy(_bs).addScaledVector(_bd, 0.5); arm.scale.set(1, len, 1);
+    arm.quaternion.copy(_bq.setFromUnitVectors(Y_AXIS, _bd.multiplyScalar(1 / len)));
+  });
+}
+
 /* ---------- lobby, gore, roulette ---------- */
 const envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const lobby = buildLobby({
