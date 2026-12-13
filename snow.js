@@ -211,7 +211,6 @@ export function createSnowYard({ ui, botCount = 8 }) {
   }
   const bots = Array.from({ length: Math.max(0, Math.min(20, botCount)) }, (_, i) => makeBot(i));
   let activeBotCount = bots.length;
-  API.setBotCount = count => { activeBotCount = Math.max(0, Math.min(bots.length, Math.floor(Number(count) || 0))); bots.forEach((b,i) => { b.g.visible = i < activeBotCount; if (i < activeBotCount) placeBot(b); else b.hp = 0; }); };
   function placeBot(b) {
     for (let k = 0; k < 30; k++) {
       const a = Math.random() * Math.PI * 2, r = 6 + Math.random() * 7;
@@ -236,6 +235,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
 
   /* ---------- state ---------- */
   const API = { group, solids, spawn, active: false, ko: 0, hits: 0 };
+  API.setBotCount = count => { activeBotCount = Math.max(0, Math.min(bots.length, Math.floor(Number(count) || 0))); bots.forEach((b,i) => { b.g.visible = i < activeBotCount; if (i < activeBotCount) placeBot(b); else b.hp = 0; }); };
   const head = new THREE.Vector3(), chest = new THREE.Vector3(), prevHead = new THREE.Vector3(), headV = new THREE.Vector3();
   const hs = [0, 1].map(() => ({ held: false, ball: null, prev: new THREE.Vector3(), v: new THREE.Vector3(), has: false, tracked: false, pos: new THREE.Vector3() }));
   let t0 = 0, portalCool = 0, hudKey = '', _hd = new THREE.Vector3(), _ho = new THREE.Vector3();
