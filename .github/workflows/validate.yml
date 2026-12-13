@@ -18,5 +18,6 @@ jobs:
           node --check main.js
           node --check lobby.js
           node --check snow.js
+          node --check sled.js
           node --check multiplayer.js
           node --check server.js
