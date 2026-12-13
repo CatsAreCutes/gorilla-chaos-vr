@@ -1290,8 +1290,8 @@ const menu = (() => {
   const rr = (px, py, w, h, r) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); };
   const api = { mesh, open: false, cool: 0, flash: null, flashT: 0 };
   api.draw = () => {
-    x.clearRect(0, 0, 480, 600);
-    x.fillStyle = 'rgba(25,16,14,.94)'; rr(0, 0, 480, 600, 34); x.fill();
+    x.clearRect(0, 0, 480, 700);
+    x.fillStyle = 'rgba(25,16,14,.94)'; rr(0, 0, 480, 700, 34); x.fill();
     x.strokeStyle = '#ffd23f'; x.lineWidth = 6; x.stroke();
     x.fillStyle = '#ffd23f'; x.font = '900 36px "Arial Black",Impact,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.fillText(lobby.bots + ' BOTS', 240, 46);
@@ -1320,7 +1320,7 @@ const menu = (() => {
     mesh.updateMatrixWorld(true);
     _mn.copy(p); mesh.worldToLocal(_mn);
     if (Math.abs(_mn.z) > 0.05) return null;
-    const px = (_mn.x / W + 0.5) * 480, py = (0.5 - _mn.y / Hh) * 600;
+    const px = (_mn.x / W + 0.5) * 480, py = (0.5 - _mn.y / Hh) * 700;
     for (const it of items) { const r = rect(it); if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return it.id; }
     return null;
   };
