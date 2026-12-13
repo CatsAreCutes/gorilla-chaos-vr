@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { VRButton } from './vendor/VRButton.js';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import { buildLobby, L } from './lobby.js';
+import { createGore } from './gore.js';
+import { createRoulette } from './roulette.js';
 
 /* ------------------------------------------------------------------
    Gorilla Chaos VR
@@ -65,8 +69,11 @@ function toWorld(local, out) {
   return out.copy(local).multiplyScalar(rig.scale.x).applyQuaternion(rig.quaternion).add(rig.position);
 }
 
-/* ---------- level ---------- */
-const solids = [];
+/* ---------- level (the chaos arena; the lobby is built at the bottom) ---------- */
+const arena = new THREE.Group();
+scene.add(arena);
+let solids = [];   // whichever world you are in right now
+const arenaSolids = solids;
 const anchors = [];   // platforms bananas can sit above
 const rainbow = [];   // platforms that shift color over time
 const lineMat = new THREE.LineBasicMaterial({ color: INK });
@@ -78,7 +85,7 @@ function addBox(cx, cy, cz, sx, sy, sz, color, opts = {}) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(cx, cy, cz);
-  scene.add(mesh);
+  arena.add(mesh);
   if (!opts.noEdges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), lineMat));
   const solid = {
     min: new THREE.Vector3(cx - sx / 2, cy - sy / 2, cz - sz / 2),
@@ -179,7 +186,7 @@ function insideSolid(x, y, z, pad) {
 const lavaMat = new THREE.MeshBasicMaterial({ color: '#ff5a1f', transparent: true, opacity: 0 });
 const lava = new THREE.Mesh(new THREE.BoxGeometry(ARENA * 2, 1, ARENA * 2), lavaMat);
 lava.visible = false;
-scene.add(lava);
+arena.add(lava);
 let lavaLevel = LAVA_BASE;
 lava.scale.y = lavaLevel; lava.position.y = lavaLevel / 2 + 0.01;
 
@@ -206,7 +213,7 @@ function placeBanana(m, forced) {
 for (let i = 0; i < BANANAS; i++) {
   const m = new THREE.Mesh(banGeo, banMat);
   m.add(new THREE.LineSegments(banEdges, lineMat));
-  scene.add(m); placeBanana(m); bananas.push(m);
+  arena.add(m); placeBanana(m); bananas.push(m);
 }
 
 /* ---------- coconuts (only fall during the coconut storm) ---------- */
@@ -220,7 +227,7 @@ function resetCoco(c, spread) {
 for (let i = 0; i < COCONUTS; i++) {
   const m = new THREE.Mesh(cocoGeo, cocoMat);
   m.add(new THREE.LineSegments(new THREE.EdgesGeometry(cocoGeo, 50), lineMat));
-  m.visible = false; scene.add(m);
+  m.visible = false; arena.add(m);
   const c = { m, vy: -6 }; resetCoco(c, true); cocos.push(c);
 }
 
@@ -250,7 +257,8 @@ const hands = [0, 1].map(i => {
   grip.addEventListener('disconnected', disconnect);
   ctrl.addEventListener('disconnected', disconnect);
   hand.addEventListener('disconnected', disconnect);
-  ctrl.addEventListener('selectstart', onSelect);
+  ctrl.addEventListener('selectstart', () => onSelectHand(i));
+  ctrl.addEventListener('squeezestart', () => onSqueezeHand(i));
   return h;
 });
 
@@ -347,7 +355,10 @@ function combine(a, b) {
 let rule = NONE, ruleT = 0, ruleDur = 6;
 const wind = new THREE.Vector3(), grav = new THREE.Vector3(0, BASE_G, 0);
 let spinT = 0;
-let gameState = 'preview';  // preview | play | over
+let gameState = 'preview';  // preview | play | over   (only used by the chaos arena)
+let mode = 'lobby';         // lobby | roulette | chaos
+let hudLeft = 'Lobby', hudRight = '';
+let deathA = 0, deathTarget = 0;
 let time = 0, playT = 0, score = 0, lives = 3, best = 0, invuln = 0, bestShown = false, stun = 0, turnVel = 0;
 try { best = parseInt(localStorage.getItem('gorillaChaosVRBest') || '0', 10) || 0; } catch (e) { /* storage is optional */ }
 
@@ -430,6 +441,21 @@ function showBanner(title, desc, accent, secs) {
   bannerT = secs;
 }
 function drawHud() {
+  if (mode !== 'chaos') {                 // lobby and roulette show a simple strip
+    const key = 'i|' + mode + '|' + hudLeft + '|' + hudRight;
+    if (key === hud.key) return;
+    hud.key = key;
+    const x = hud.x;
+    x.clearRect(0, 0, 560, 140);
+    rrect(x, 4, 4, 552, 132, 22, 'rgba(35,24,21,.82)');
+    x.textBaseline = 'middle';
+    x.textAlign = 'left'; x.fillStyle = '#ffd23f'; x.font = '700 40px system-ui,sans-serif';
+    x.fillText(hudLeft, 26, 70, 300);
+    x.textAlign = 'right'; x.fillStyle = '#fff3d1'; x.font = '600 34px system-ui,sans-serif';
+    x.fillText(hudRight, 534, 70, 230);
+    hud.tex.needsUpdate = true;
+    return;
+  }
   const secs = Math.max(0, Math.ceil(ruleDur - ruleT));
   const key = [rule.name, secs, Math.floor(score), lives, gameState].join('|');
   if (key === hud.key) return;
@@ -461,7 +487,7 @@ function drawHud() {
 
 /* ---------- game flow ---------- */
 function respawn(high) {
-  rig.position.copy(high ? SPAWN_HI : SPAWN);
+  rig.position.copy(mode === 'chaos' ? (high ? SPAWN_HI : SPAWN) : lobby.spawn);
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0;
 }
 function startGame() {
@@ -481,7 +507,7 @@ function endGame() {
   }
   sfx.over();
   rule = NONE; ruleT = 0; wind.set(0, 0, 0); grav.set(0, BASE_G, 0);
-  showBanner('Game over', 'Score ' + Math.floor(score) + (bestShown ? ' (new best!)' : '  Best ' + best) + '. Squeeze a trigger to go again', '#ff3d7f', 1e9);
+  showBanner('Game over', 'Score ' + Math.floor(score) + (bestShown ? ' (new best!)' : '  Best ' + best) + '. Trigger: play again. Grip: back to the lodge', '#ff3d7f', 1e9);
 }
 function hurt() {
   if (invuln > 0 || gameState !== 'play') return;
@@ -491,20 +517,54 @@ function hurt() {
   respawn(rule.rise || lavaLevel > PAD_TOP + 0.5);   // when the lava is climbing, you land on the refuge above it
   if (lives <= 0) endGame(); else showBanner('Burned', lives + (lives === 1 ? ' life left' : ' lives left'), '#ff3d7f', 1.6);
 }
-function onSelect() {
-  if (gameState === 'over') startGame();
+function onSelectHand(i) {
+  if (mode === 'roulette') roulette.onSelect(i);
+  else if (mode === 'chaos' && gameState === 'over') startGame();
+}
+function onSqueezeHand(i) {
+  if (mode === 'roulette') roulette.onSqueeze(i);
+  else if (mode === 'chaos' && gameState === 'over') enterLobby();
+}
+
+/* ---------- modes: the Christmas lodge, roulette at its table, and the chaos arena ---------- */
+function enterLobby(quiet) {
+  if (roulette.active) roulette.stop();
+  mode = 'lobby'; gameState = 'preview';
+  arena.visible = false; lobby.group.visible = true; solids = lobby.solids;
+  rule = NONE; ruleT = 0; ruleDur = 6; grav.set(0, BASE_G, 0); wind.set(0, 0, 0);
+  lava.visible = false; lavaMat.opacity = 0; lavaLevel = LAVA_BASE;
+  rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0; invuln = 0;
+  respawn(false);
+  deathTarget = 0; hudLeft = 'Lobby'; hudRight = ''; hud.key = '';
+  lobby.setRouletteActive(false);
+  if (!quiet) showBanner('Christmas lodge', 'Touch the portal for chaos, or the menu panel for roulette', '#ff3d3d', 5);
+}
+function startChaos() {
+  if (roulette.active) roulette.stop();
+  mode = 'chaos';
+  arena.visible = true; lobby.group.visible = false; solids = arenaSolids;
+  deathTarget = 0;
+  startGame();
+}
+function startRoulette() {
+  mode = 'roulette'; gameState = 'preview';
+  gore.enabled = lobby.gore;
+  rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
+  roulette.start(lobby.bots);
+  rig.position.set(0, 0.02, lobby.seatR + 0.15);     // behind your chair, looking at the table
+  vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0;
+  hud.key = '';
 }
 renderer.xr.addEventListener('sessionstart', () => {
   const card = document.getElementById('card');
   if (card) card.style.display = 'none';
-  startGame();
+  enterLobby(false);
 });
 renderer.xr.addEventListener('sessionend', () => {
   const card = document.getElementById('card');
   if (card) card.style.display = '';
-  gameState = 'preview';
-  rig.position.set(0, 0, 0); rig.scale.setScalar(1); rig.quaternion.identity();
-  grav.set(0, BASE_G, 0);
+  enterLobby(true);
+  rig.position.set(0, 0, 0);
   setRule(NONE);
 });
 
@@ -602,9 +662,20 @@ function absorb(nrm) {
   if (rule.bouncy) vel.clampLength(0, MAX_SPEED * 2);
 }
 
+const _tp = [];
 function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
+
+  if (mode === 'roulette') {            // seated at the table: no climbing, only tracking the hands
+    hands.forEach(h => {
+      h.tracked = handLocal(h, h.local);
+      h.ball.visible = h.tracked;
+      if (h.tracked) { h.ball.position.copy(h.local); toWorld(h.local, h.world); }
+      h.has = false; h.touching = false;
+    });
+    return;
+  }
 
   /* smooth turning */
   const want = -readTurn() * TURN_SPEED;
@@ -678,9 +749,15 @@ function stepVR(dt) {
   _chest.copy(_head); _chest.y -= CHEST_DROP * s;
   if (resolveSphere(_chest, CHEST_R * s, _push)) bodyHit();
 
-  if (!Number.isFinite(rig.position.x + rig.position.y + rig.position.z) || rig.position.y < -10 || rig.position.y > CEIL + 20 || Math.abs(rig.position.x) > ARENA + 3 || Math.abs(rig.position.z) > ARENA + 3) respawn(false);
+  if (!Number.isFinite(rig.position.x + rig.position.y + rig.position.z) || rig.position.y < -10 || rig.position.y > CEIL + 20 || Math.abs(rig.position.x) > (mode === 'chaos' ? ARENA : L.half) + 3 || Math.abs(rig.position.z) > (mode === 'chaos' ? ARENA : L.half) + 3) respawn(false);
 
   for (const h of hands) if (h.tracked) toWorld(h.local, h.world);
+  if (mode === 'lobby') {
+    _tp.length = 0;
+    for (const h of hands) if (h.tracked) _tp.push(h.world);
+    toWorld(camera.position, _head); _tp.push(_head);
+    lobby.touch(_tp, dt);
+  }
   if (gameState === 'play') {
     /* lava: any hand, the head or the chest low enough */
     if (lavaLive()) {
@@ -744,8 +821,24 @@ function updateCocos(dt, presenting) {
 const white = new THREE.Color('#ffffff');
 const bgTarget = new THREE.Color();
 const _lc = new THREE.Color('#ffb02e');
+const lodgeBg = new THREE.Color('#0a1226');
+function tickBanner(dt) {
+  if (bannerT > 0) {
+    bannerT -= dt;
+    banner.mesh.visible = true;
+    banner.mat.opacity = clamp(bannerT / 0.5, 0, 1);
+  } else banner.mesh.visible = false;
+}
 function visuals(dt) {
   const k = 1 - Math.exp(-3 * dt);
+  if (mode !== 'chaos') {
+    bgCur.lerp(lodgeBg, k);
+    scene.fog.color.copy(bgCur);
+    scene.fog.near += (8 - scene.fog.near) * k; scene.fog.far += (45 - scene.fog.far) * k;
+    hemi.intensity += (0.7 - hemi.intensity) * k; sun.intensity += (0 - sun.intensity) * k;
+    tickBanner(dt);
+    return;
+  }
   bgTarget.set(rule.bg);
   bgCur.lerp(bgTarget, k);
   scene.fog.color.copy(bgCur);
@@ -779,24 +872,25 @@ function visuals(dt) {
 
   bananas.forEach((m, i) => { m.rotation.y += dt * 2.5; m.position.y += Math.sin(time * 2 + i) * dt * 0.15; });
 
-  if (bannerT > 0) {
-    bannerT -= dt;
-    banner.mesh.visible = true;
-    banner.mat.opacity = clamp(bannerT / 0.5, 0, 1);
-  } else banner.mesh.visible = false;
+  tickBanner(dt);
 }
 
 function preview() {
   rig.position.set(0, 0, 0); rig.scale.setScalar(1); rig.quaternion.identity();
   const a = time * 0.12;
-  camera.position.set(Math.cos(a) * 17, 8 + Math.sin(time * 0.2) * 2, Math.sin(a) * 17);
-  camera.lookAt(0, 4, 0);
+  if (mode === 'chaos') {
+    camera.position.set(Math.cos(a) * 17, 8 + Math.sin(time * 0.2) * 2, Math.sin(a) * 17);
+    camera.lookAt(0, 4, 0);
+  } else {
+    camera.position.set(Math.cos(a) * 8.5, 3.2, Math.sin(a) * 8.5);
+    camera.lookAt(0, 1.2, 0);
+  }
 }
 
 /* One step of the game. The render call is separate so this can run without a headset. */
 function tick(dt, presenting) {
   time += dt;
-  if (gameState !== 'over') {
+  if (mode === 'chaos' && gameState !== 'over') {
     ruleT += dt;
     if (gameState === 'play') { playT += dt; score += dt * 2; }
     if (ruleT >= ruleDur) pickRule();
@@ -809,7 +903,7 @@ function tick(dt, presenting) {
   if (rule.spin) { spinT -= dt; if (spinT <= 0) rollGravity(); }
 
   /* growing and shrinking keeps your eyes where they are */
-  const targetScale = gameState === 'play' ? rule.scale : 1;
+  const targetScale = mode === 'chaos' && gameState === 'play' ? rule.scale : 1;
   const s = rig.scale.x;
   if (Math.abs(s - targetScale) > 0.001) {
     if (presenting) toWorld(camera.position, _tw);
@@ -819,6 +913,13 @@ function tick(dt, presenting) {
 
   if (presenting) stepVR(dt); else preview();
   updateCocos(dt, presenting);
+  if (mode !== 'chaos') {
+    lobby.update(dt, time);
+    gore.update(dt);
+    roulette.update(dt);
+    deathA += (deathTarget - deathA) * (1 - Math.exp(-4 * dt));
+    death.visible = deathA > 0.02; death.material.opacity = deathA * 0.75;
+  } else if (death.visible) death.visible = false;
   visuals(dt);
   drawHud();
 }
@@ -835,4 +936,47 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-setRule(NONE);
+/* ---------- lobby, gore, roulette ---------- */
+const envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const lobby = buildLobby({
+  onRoulette() { if (roulette.active) enterLobby(true); else startRoulette(); },
+  onBots(d) { if (!roulette.active) lobby.setBots(lobby.bots + d); },
+  onGore() { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; },
+  onChaos() { startChaos(); }
+});
+scene.add(lobby.group);
+const gore = createGore(lobby.group, { half: L.half, tableR: L.tableR, tableTop: L.tableTop, height: L.height });
+
+/* red flash over the eyes when you are shot */
+const death = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({
+  map: (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+    const g = x.createRadialGradient(64, 64, 10, 64, 64, 64); g.addColorStop(0, 'rgba(60,0,0,.55)'); g.addColorStop(1, 'rgba(110,0,0,1)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })(),
+  transparent: true, depthTest: false, depthWrite: false, fog: false, opacity: 0 }));
+death.position.z = -0.4; death.renderOrder = 998; death.visible = false;
+camera.add(death);
+
+const _hd2 = new THREE.Vector3(), _sc = new THREE.Vector3();
+const roulette = createRoulette({
+  lobby, gore, envMap,
+  ui: {
+    banner: showBanner,
+    setHud(l, r) { hudLeft = l; hudRight = r; },
+    head(outPos, outDir) {
+      toWorld(camera.position, outPos);
+      if (outDir) { camera.getWorldDirection(_hd2); _hd2.y = 0; if (_hd2.lengthSq() < 1e-4) _hd2.set(0, 0, -1); outDir.copy(_hd2.normalize()); }
+      return outPos;
+    },
+    ray(i, outPos, outQuat) {
+      const h = hands[i];
+      if (!h || !h.tracked) return false;
+      h.ctrl.updateWorldMatrix(true, false);
+      h.ctrl.matrixWorld.decompose(outPos, outQuat, _sc);
+      return true;
+    },
+    haptic(i, v, ms) { if (hands[i]) pulse(hands[i], v, ms); },
+    death(on) { deathTarget = on ? 1 : 0; },
+    exit() { enterLobby(); }
+  }
+});
+enterLobby(true);

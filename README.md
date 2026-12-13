@@ -79,3 +79,14 @@ At the top of `main.js`:
 ## Credits
 
 Built with [three.js](https://threejs.org) (MIT license, see `vendor/THREE-LICENSE.txt`).
+
+## Christmas lodge, Russian roulette and gore
+
+You now start in a Christmas lodge (tree, fireplace, garland, snow). It has two ways to play:
+
+- **Chaos arena**: walk or swing into the rainbow portal on the east wall. Grip button on the game-over screen returns to the lodge.
+- **Russian roulette**: touch START ROULETTE on the west-wall panel. Use the BOTS - and + buttons for 1 to 20 gorilla bots in Santa hats seated around the table. GORE: ON/OFF toggles blood and gibs.
+
+Roulette rules: the revolver goes around the table. Each pull is a 50/50 coin flip. Whoever holds it aims at a random living bot or player. On your turn, reach for the glowing revolver with a controller, squeeze the grip to pick it up, aim at anyone (or your own head) and pull the trigger. Last one alive wins. Trigger after the end returns to the lodge.
+
+The revolver is a procedural, realistic double-action model (no external assets). Tested headless only (20 bots play to a winner); I could not test on a real headset.
