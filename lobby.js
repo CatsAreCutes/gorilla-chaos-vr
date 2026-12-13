@@ -262,8 +262,8 @@ export function buildLobby(handlers) {
   mesh(new THREE.PlaneGeometry(4.6, 0.99), new THREE.MeshBasicMaterial({ map: signTex }), 7.2, 3.6, -H + 0.04);
 
   /* ---------- control panel (west wall) ---------- */
-  const panel = new THREE.Group(); panel.position.set(-H + 0.06, 1.6, 3.5); panel.rotation.y = Math.PI / 2; group.add(panel);
-  mesh(new THREE.BoxGeometry(2.6, 2.75, 0.1), std({ color: '#3a1f10', roughness: 0.5 }), 0, 0, -0.02, panel);
+  const panel = new THREE.Group(); panel.position.set(-H + 0.06, 1.7, 3.5); panel.rotation.y = Math.PI / 2; group.add(panel);
+  mesh(new THREE.BoxGeometry(2.6, 3.0, 0.1), std({ color: '#3a1f10', roughness: 0.5 }), 0, 0, -0.02, panel);
   const titleTex = tex(512, 90, (x, w, h) => { x.fillStyle = '#d9b44a'; x.font = '900 52px "Arial Black",Impact,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('LODGE MENU', w / 2, h / 2); });
   mesh(new THREE.PlaneGeometry(2.3, 0.4), new THREE.MeshBasicMaterial({ map: titleTex, transparent: true }), 0, 0.92, 0.04, panel);
   const buttons = [];
@@ -289,8 +289,7 @@ export function buildLobby(handlers) {
   const botsPlus = button('+', 0.5, 0.45, 0.85, -0.2, '#1d4f9a', () => handlers.onBots(1));
   lobby.btnGore = button('GORE: ON', 2.2, 0.45, 0, -0.78, '#6b1a2c', () => handlers.onGore());
   lobby.btnMusic = button('MUSIC: ON', 2.2, 0.4, 0, 1.05, '#1f6b3a', () => handlers.onMusic && handlers.onMusic());
-  const hint = tex(512, 80, (x, w, h) => { x.fillStyle = '#e8d9b0'; x.font = '500 28px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Touch a button with your hand', w / 2, h / 2); });
-  mesh(new THREE.PlaneGeometry(2.2, 0.34), new THREE.MeshBasicMaterial({ map: hint, transparent: true }), 0, -1.07, 0.04, panel);
+  lobby.btnSnow = button('SNOW YARD', 2.2, 0.42, 0, -1.28, '#1d6fa5', () => handlers.onSnow && handlers.onSnow());
   panel.updateMatrixWorld(true);
 
   /* ---------- chaos portal (east wall) ---------- */
@@ -334,7 +333,7 @@ export function buildLobby(handlers) {
     for (const b of buttons) { b.cool = Math.max(0, b.cool - dt); b.flash = Math.max(0, b.flash - dt); b.g.position.z = 0.05 - (b.flash > 0 ? 0.03 : 0); b.body.material.emissiveIntensity = 0.25 + b.flash * 2; }
     for (const p of points) {
       _lp.copy(p); panel.worldToLocal(_lp);
-      if (Math.abs(_lp.z) < 0.22 && Math.abs(_lp.x) < 1.3 && Math.abs(_lp.y) < 1.4) {
+      if (Math.abs(_lp.z) < 0.22 && Math.abs(_lp.x) < 1.3 && Math.abs(_lp.y) < 1.55) {
         for (const b of buttons) {
           if (!b.pressable || b.cool > 0) continue;
           const bx = b.g.position.x, by = b.g.position.y;

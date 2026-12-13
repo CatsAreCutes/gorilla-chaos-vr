@@ -92,3 +92,14 @@ Roulette rules: the revolver goes around the table. Each pull is a 50/50 coin fl
 The revolver is a procedural, realistic double-action model (no external assets). Tested headless only (20 bots play to a winner); I could not test on a real headset.
 
 **Christmas music**: Jingle Bells, We Wish You a Merry Christmas and Deck the Halls (all public domain) play on a synthesized music box in the lodge, quieter during roulette, and off in the chaos arena. Touch MUSIC on the panel to turn it off or on.
+
+## Snow yard
+
+Touch **SNOW YARD** on the lodge panel. Controllers are needed.
+
+- Left stick walks, right stick turns.
+- Squeeze a grip (or the trigger) with your hand near the ground to scoop a snowball. Swing your arm and let go to throw it.
+- Push a snowball along the ground with your hands or body and it picks up snow and grows. Balls up to a medium size can be picked up.
+- Stack a big ball, a medium ball and a small ball to make a snowman with a hat, nose, eyes and scarf. A fast snowball knocks a snowman apart.
+- Eight gorilla bots in Santa hats wander the yard and throw snowballs at you. Three hits knock a bot out for a few seconds. The HUD counts your KOs, the hits you took and your snowmen.
+- Walk into the green LODGE door to go back.
