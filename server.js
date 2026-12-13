@@ -61,6 +61,7 @@ function join(ws, r, name) {
   const id = randomBytes(12).toString('hex');
   const player = { id, name:String(name || 'Player').slice(0,20), room:r.code, joinedAt:Date.now() };
   r.players.set(id, { ...player, state:null });
+  if (!r.hostId) r.hostId = id;
   ws.player = player;
   sockets.set(id, ws);
   send(ws, 'joined', { self:player, room:roomSummary(r), hostId:r.hostId,
@@ -90,7 +91,7 @@ function handle(ws, msg) {
     if (p) return send(ws, 'error', { message:'Leave your current room first.' });
     const roomCode = String(msg.code || '').trim().toUpperCase();
     const r = rooms.get(roomCode);
-    if (!r || (r.visibility === 'private' && msg.privateCode !== r.code))
+    if (!r)
       return send(ws, 'error', { message:'Room not found. Check the code and try again.' });
     return join(ws, r, msg.name);
   }
