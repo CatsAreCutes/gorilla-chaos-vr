@@ -7,6 +7,7 @@ import { createRoulette } from './roulette.js';
 import { music } from './music.js';
 import { createSky } from './sky.js';
 import { createSnowYard, S as SNOW } from './snow.js';
+import { Multiplayer } from './multiplayer.js';
 
 /* ------------------------------------------------------------------
    Gorilla Chaos VR
@@ -52,6 +53,57 @@ document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new THREE.Scene();
+const multiplayer = new Multiplayer();
+let multiplayerPreference = 'solo';
+multiplayer.connect();
+const remotePlayers = new Map();
+const remotePalette = [0xff3d7f, 0x00d9ff, 0xffd23f, 0x70e04b, 0xb56bff, 0xff8a32];
+function makeRemotePlayer(player) {
+  const root = new THREE.Group();
+  const color = remotePalette[remotePlayers.size % remotePalette.length];
+  const fur = new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x33231d, roughness: 0.9 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), fur); body.position.y = -0.35; root.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), fur); head.position.y = 0.05; root.add(head);
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), dark); face.position.set(0, 0.02, -0.17); root.add(face);
+  const hands = [-1, 1].map(side => { const h = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), dark); root.add(h); return h; });
+  scene.add(root);
+  return { root, hands, name: player.name || 'Player' };
+}
+function removeRemotePlayer(id) { const p = remotePlayers.get(id); if (p) { scene.remove(p.root); remotePlayers.delete(id); } }
+function updateRemotePlayers() {
+  for (const [id, data] of multiplayer.players) {
+    if (!data.state?.position) continue;
+    let avatar = remotePlayers.get(id);
+    if (!avatar) { avatar = makeRemotePlayer(data); remotePlayers.set(id, avatar); }
+    const s = data.state, pos = s.position;
+    avatar.root.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+    avatar.root.rotation.y = Number(s.rotation) || 0;
+    for (let i = 0; i < 2; i++) {
+      const hp = s.hands?.[i];
+      avatar.hands[i].visible = !!hp;
+      if (hp) avatar.hands[i].position.set(hp[0] - pos[0], hp[1] - pos[1], hp[2] - pos[2]);
+    }
+  }
+  for (const id of [...remotePlayers.keys()]) if (!multiplayer.players.has(id)) removeRemotePlayer(id);
+}
+multiplayer.on('player-left', msg => removeRemotePlayer(msg.playerId));
+multiplayer.on('joined', msg => {
+  multiplayerPreference = 'multiplayer';
+  showBanner('Room joined', 'You are connected to the lodge', '#3dff7a', 3);
+  const m = msg.room?.mode;
+  if (m === 'chaos') startChaos(false); else if (m === 'snow') startSnow(false); else enterLobby(true, false);
+  if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Connected: ' + msg.room.code);
+});
+multiplayer.on('disconnected', () => { if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Disconnected - reconnecting is available'); });
+multiplayer.on('rooms', msg => { if (lobby.setRooms) lobby.setRooms(msg.rooms || []); });
+multiplayer.on('error', msg => showBanner('Multiplayer', msg.message || 'Something went wrong', '#ff3d7f', 3));
+multiplayer.on('room-updated', msg => {
+  const m = msg.room?.mode;
+  if (m === 'chaos' && mode !== 'chaos') startChaos(false);
+  else if (m === 'snow' && mode !== 'snow') startSnow(false);
+  else if (m === 'lobby' && mode !== 'lobby') enterLobby(true, false);
+});
 const bgCur = new THREE.Color('#35e0a1');
 scene.background = bgCur;
 scene.fog = new THREE.Fog(bgCur.clone(), 28, 90);
@@ -280,6 +332,69 @@ const hands = [0, 1].map(i => {
   ctrl.addEventListener('squeezeend', () => { gripDown[i] &= ~2; });
   return h;
 });
+
+/* Visible tracked-hand model: every finger segment follows the Quest's real joint transforms. */
+const fingerChains = [
+  ['thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip'],
+  ['index-finger-metacarpal','index-finger-phalanx-proximal','index-finger-phalanx-intermediate','index-finger-phalanx-distal','index-finger-tip'],
+  ['middle-finger-metacarpal','middle-finger-phalanx-proximal','middle-finger-phalanx-intermediate','middle-finger-phalanx-distal','middle-finger-tip'],
+  ['ring-finger-metacarpal','ring-finger-phalanx-proximal','ring-finger-phalanx-intermediate','ring-finger-phalanx-distal','ring-finger-tip'],
+  ['pinky-finger-metacarpal','pinky-finger-phalanx-proximal','pinky-finger-phalanx-intermediate','pinky-finger-phalanx-distal','pinky-finger-tip']
+];
+const handSkin = new THREE.MeshStandardMaterial({color:'#bd896b',roughness:0.78});
+const handJointGeo = new THREE.SphereGeometry(0.017,10,8);
+const handPalmGeo = new THREE.SphereGeometry(1,16,12);
+const handBoneGeo = new THREE.CylinderGeometry(0.014,0.016,1,8);
+const _handJointWorld = new THREE.Vector3(), _handA = new THREE.Vector3(), _handB = new THREE.Vector3();
+const _handDir = new THREE.Vector3(), _handMid = new THREE.Vector3();
+function createTrackedHandModel(h) {
+  const root = new THREE.Group(); rig.add(root);
+  const palm = new THREE.Mesh(handPalmGeo,handSkin); palm.scale.set(0.057,0.035,0.075); root.add(palm);
+  const chains = fingerChains.map(names => {
+    const bones=[];
+    for(let i=1;i<names.length;i++){const bone=new THREE.Mesh(handBoneGeo,handSkin);root.add(bone);bones.push(bone);}
+    const joints=names.map(()=>{const dot=new THREE.Mesh(handJointGeo,handSkin);root.add(dot);return dot;});
+    return {names,bones,joints};
+  });
+  h.handModel={root,palm,chains}; h.touchWorld=new THREE.Vector3();
+}
+for(const h of hands) createTrackedHandModel(h);
+function updateTrackedHandModel(h) {
+  const visual=h.handModel;
+  if(!h.src?.hand || !h.hand.visible){visual.root.visible=false;h.touchWorld.copy(h.world);return;}
+  h.hand.updateWorldMatrix(true,true);
+  const localJoint=name=>{
+    const j=h.hand.joints[name];
+    if(!j || !j.visible)return null;
+    j.getWorldPosition(_handJointWorld);
+    rig.worldToLocal(_handJointWorld);
+    return _handJointWorld.clone();
+  };
+  const wrist=localJoint('wrist'), mid=localJoint('middle-finger-metacarpal');
+  if(!wrist){visual.root.visible=false;h.touchWorld.copy(h.world);return;}
+  visual.root.visible=true;
+  if(mid){
+    visual.palm.position.copy(wrist).lerp(mid,0.48);
+    _handDir.copy(mid).sub(wrist);
+    if(_handDir.lengthSq()>1e-6) visual.palm.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),_handDir.normalize());
+  }
+  for(const chain of visual.chains){
+    const points=chain.names.map(localJoint);
+    for(let i=0;i<chain.bones.length;i++){
+      const bone=chain.bones[i],a=points[i],b=points[i+1];
+      bone.visible=!!(a&&b);
+      if(!a||!b)continue;
+      _handDir.copy(b).sub(a);const len=_handDir.length();
+      if(len<1e-5){bone.visible=false;continue;}
+      bone.position.copy(a).add(b).multiplyScalar(0.5);
+      bone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),_handDir.multiplyScalar(1/len));
+      bone.scale.set(1,len,1);
+    }
+    chain.joints.forEach((dot,i)=>{dot.visible=!!points[i];if(points[i])dot.position.copy(points[i]);});
+  }
+  const tip=localJoint('index-finger-tip');
+  if(tip)toWorld(tip,h.touchWorld);else h.touchWorld.copy(h.world);
+}
 
 /* Where a hand is, in rig space. Returns false when the hand is not tracked right now. */
 function handLocal(h, out) {
@@ -546,7 +661,8 @@ function onSqueezeHand(i) {
 }
 
 /* ---------- modes: the Christmas lodge, roulette at its table, and the chaos arena ---------- */
-function enterLobby(quiet) {
+function enterLobby(quiet, announceMode = true) {
+  if (announceMode) multiplayer.setMode('lobby');
   if (roulette.active) roulette.stop();
   mode = 'lobby'; gameState = 'preview';
   if (snow.active) snow.stop();
@@ -560,7 +676,10 @@ function enterLobby(quiet) {
   syncMusic();
   if (!quiet) showBanner('Christmas lodge', 'Touch the portal for chaos, or the menu panel for roulette', '#ff3d3d', 5);
 }
-function startChaos() {
+function startChaos(announceMode = true) {
+  if (announceMode && multiplayerPreference === 'multiplayer' && !multiplayer.room) { showBanner('Join a room first', 'Use the lodge computer to create or join a room', '#ff3d7f', 3); return; }
+  if (announceMode && multiplayer.room && multiplayer.self?.id !== multiplayer.hostId) { showBanner('Host chooses the mode', 'Wait for the room host to start the game', '#ffd23f', 3); return; }
+  if (announceMode) multiplayer.setMode('chaos');
   if (roulette.active) roulette.stop();
   mode = 'chaos';
   if (snow.active) snow.stop();
@@ -569,14 +688,19 @@ function startChaos() {
   syncMusic();
   startGame();
 }
-function startSnow() {
+function startSnow(announceMode = true) {
+  if (announceMode && multiplayerPreference === 'multiplayer' && !multiplayer.room) { showBanner('Join a room first', 'Use the lodge computer to create or join a room', '#ff3d7f', 3); return; }
+  if (announceMode && multiplayer.room && multiplayer.self?.id !== multiplayer.hostId) { showBanner('Host chooses the mode', 'Wait for the room host to start the game', '#ffd23f', 3); return; }
+  if (announceMode) multiplayer.setMode('snow');
   if (roulette.active) roulette.stop();
   mode = 'snow'; gameState = 'preview';
   arena.visible = false; lobby.group.visible = false; snow.group.visible = true; solids = snow.solids;
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0; invuln = 0;
   rig.position.copy(snow.spawn);
+  grav.set(0, BASE_G, 0);
   deathTarget = 0; hud.key = '';
+  snow.setBotCount(multiplayerPreference === 'multiplayer' ? 0 : lobby.bots);
   snow.start();
   syncMusic();
 }
@@ -700,45 +824,22 @@ function absorb(nrm) {
 let swingSpeed = 0;
 const _swp = new THREE.Vector3();
 const _tp = [], _hd3 = new THREE.Vector3(), _rt3 = new THREE.Vector3();
+const _computerTouchPoints = [];
 function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
 
-  if (mode === 'snow') {                // walk by swinging your arms; the right stick only turns
-    let tx = 0;
-    for (const h of hands) {
-      const gp = h.src && h.src.gamepad; if (!gp || !gp.axes) continue;
-      if (h.src.handedness === 'right') tx = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
-    }
-    const dz = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
-    const want = -dz(tx) * TURN_SPEED;
-    turnVel += (want - turnVel) * (1 - Math.exp(-9 * dt));
-    if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
-    /* arm swinging: swing your free arms to walk the way you are facing */
-    let sw = 0, nsw = 0;
-    for (let i = 0; i < 2; i++) {
-      const h = hands[i];
-      if (!handLocal(h, _swp)) { h.swHas = false; continue; }
-      if (h.swHas && gripDown[i] === 0) { sw += _swp.distanceTo(h.swPrev) / dt; nsw++; }
-      h.swPrev.copy(_swp); h.swHas = true;
-    }
-    if (nsw) {
-      const sp = THREE.MathUtils.clamp(sw / nsw * 0.9 - 0.35, 0, 3.4);
-      swingSpeed += (sp - swingSpeed) * (1 - Math.exp(-6 * dt));
-    } else swingSpeed *= Math.exp(-6 * dt);
-    if (swingSpeed > 0.05) {
-      camera.getWorldDirection(_hd3); _hd3.y = 0; if (_hd3.lengthSq() < 1e-4) _hd3.set(0, 0, -1); _hd3.normalize();
-      rig.position.addScaledVector(_hd3, swingSpeed * dt);
-    }
-    rig.position.y = 0.02;
-    snow.bound(rig.position, 0.6);
-  }
-  if (mode === 'roulette' || mode === 'snow') {            // seated at the table / in the yard: no climbing, only tracking the hands at the table: no climbing, only tracking the hands
+  if (mode === 'roulette') {
     hands.forEach(h => {
       h.tracked = handLocal(h, h.local);
-      h.ball.visible = h.tracked;
-      if (h.tracked) { h.ball.position.copy(h.local); toWorld(h.local, h.world); }
-      h.has = false; h.touching = false;
+      h.ball.visible = h.tracked && !h.src?.hand;
+      if (h.tracked) {
+        h.ball.position.copy(h.local);
+        toWorld(h.local, h.world);
+      }
+      updateTrackedHandModel(h);
+      h.has = false;
+      h.touching = false;
     });
     return;
   }
@@ -755,15 +856,17 @@ function stepVR(dt) {
     h.tracked = handLocal(h, h.local);
     if (!h.tracked) {
       h.has = false; h.ball.visible = false;
+      updateTrackedHandModel(h);
       setHandTouch(h, i, false);
       return;
     }
-    h.ball.visible = true;
+    h.ball.visible = !h.src?.hand;
     h.ball.position.copy(h.local);
     if (!h.has) { h.prev.copy(h.local); h.has = true; }
     _dl.copy(h.local).sub(h.prev).multiplyScalar(s).applyQuaternion(rig.quaternion);   // how far the hand moved, in the world
     h.prev.copy(h.local);
     toWorld(h.local, h.world);
+    updateTrackedHandModel(h);
     const near = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
     const touching = near && stun <= 0 && _dl.dot(_cn) < 0.003 * s;   // moving away from the surface means you let go
     if (touching) {
@@ -819,10 +922,13 @@ function stepVR(dt) {
 
   for (const h of hands) if (h.tracked) toWorld(h.local, h.world);
   if (mode === 'lobby') {
-    _tp.length = 0;
-    for (const h of hands) if (h.tracked) _tp.push(h.world);
+    _tp.length = 0; _computerTouchPoints.length = 0;
+    for (const h of hands) if (h.tracked) {
+      _tp.push(h.world);
+      _computerTouchPoints.push(h.touchWorld || h.world);
+    }
     toWorld(camera.position, _head); _tp.push(_head);
-    lobby.touch(_tp, dt);
+    lobby.touch(_tp, dt, _computerTouchPoints);
   }
   if (gameState === 'play') {
     /* lava: any hand, the head or the chest low enough */
@@ -992,6 +1098,12 @@ function tick(dt, presenting) {
   }
 
   if (presenting) stepVR(dt); else preview();
+  if (presenting && multiplayer.self) {
+    toWorld(camera.position, _netHead);
+    const netHands = hands.map(h => h.tracked ? h.world.toArray() : null);
+    multiplayer.state({ position:_netHead.toArray(), rotation:rig.rotation.y, hands:netHands, mode });
+  }
+  updateRemotePlayers();
   updateBody(presenting && mode === 'snow');
   updateCocos(dt, presenting);
   if (mode !== 'chaos') {
@@ -1005,6 +1117,7 @@ function tick(dt, presenting) {
   drawHud();
 }
 
+const _netHead = new THREE.Vector3();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   tick(Math.min(0.05, clock.getDelta()), renderer.xr.isPresenting);
@@ -1023,36 +1136,11 @@ function syncMusic() {
   if (musicWanted && mode !== 'chaos' && renderer.xr.isPresenting) { music.setVolume(mode === 'roulette' ? 0.3 : mode === 'snow' ? 0.35 : 0.5); music.start(); }
   else music.stop();
 }
-/* ---------- your own gorilla body, standing on the ground in the snow yard ---------- */
-const fur = new THREE.MeshStandardMaterial({ color: '#4a382e', roughness: 0.95 });
-const bodyG = new THREE.Group(); bodyG.visible = false; scene.add(bodyG);
-const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fur); bodyG.add(torso);
-const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#6b5546', roughness: 1 })); bodyG.add(chestPatch);
-const armGeo = new THREE.CylinderGeometry(0.06, 0.08, 1, 8);
-const armMesh = [0, 1].map(() => { const m = new THREE.Mesh(armGeo, fur); bodyG.add(m); return m; });
-const _by = new THREE.Vector3(), _bf = new THREE.Vector3(), _br = new THREE.Vector3(), _bs = new THREE.Vector3(), _bd = new THREE.Vector3(), _bq = new THREE.Quaternion();
-function updateBody(on) {
-  bodyG.visible = on;
-  if (!on) return;
-  toWorld(camera.position, _by);
-  camera.getWorldDirection(_bf); _bf.y = 0; if (_bf.lengthSq() < 1e-4) _bf.set(0, 0, -1); _bf.normalize();
-  _br.set(-_bf.z, 0, _bf.x);
-  const top = Math.max(0.5, _by.y - 0.22), gy = rig.position.y;
-  /* the torso sits on the ground and reaches up under your head, so crouching folds it down with you */
-  const bx = _by.x - _bf.x * 0.12, bz = _by.z - _bf.z * 0.12;
-  torso.position.set(bx, gy + top / 2, bz); torso.scale.set(0.3, top / 2, 0.24); torso.rotation.y = Math.atan2(_bf.x, _bf.z);
-  chestPatch.position.set(bx + _bf.x * 0.13, gy + top * 0.6, bz + _bf.z * 0.13); chestPatch.scale.set(0.2, top * 0.26, 0.14); chestPatch.rotation.y = torso.rotation.y;
-  hands.forEach((h, i) => {
-    const arm = armMesh[i];
-    if (!h.tracked) { arm.visible = false; return; }
-    arm.visible = true;
-    const side = i === 0 ? -1 : 1;
-    _bs.set(bx + _br.x * 0.3 * side, gy + top * 0.82, bz + _br.z * 0.3 * side);
-    _bd.copy(h.world).sub(_bs);
-    const len = _bd.length(); if (len < 1e-4) return;
-    arm.position.copy(_bs).addScaledVector(_bd, 0.5); arm.scale.set(1, len, 1);
-    arm.quaternion.copy(_bq.setFromUnitVectors(Y_AXIS, _bd.multiplyScalar(1 / len)));
-  });
+/* ---------- Snow Yard player visuals: hands only ---------- */
+/* The tracked hand spheres are rendered by the hand system above.
+   Do not draw a torso, chest, arms, legs, or feet in the Snow Yard. */
+function updateBody() {
+  // Intentionally empty: movement is driven by the tracked hands.
 }
 
 /* ---------- lobby, gore, roulette ---------- */
@@ -1063,7 +1151,16 @@ const lobby = buildLobby({
   onGore() { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; },
   onChaos() { startChaos(); },
   onSnow() { startSnow(); },
-  onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
+  onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); },
+  onNetwork(action, value) {
+    if (action === 'refresh') multiplayer.list();
+    else if (action === 'create-public') multiplayer.create('public', 'Player', 8);
+    else if (action === 'create-private') multiplayer.create('private', 'Player', 8);
+    else if (action === 'join') multiplayer.join(value, 'Player');
+    else if (action === 'leave') multiplayer.leave();
+    else if (action === 'solo') { multiplayerPreference = 'solo'; multiplayer.leave(); if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Solo mode selected. Bots are available.'); }
+    else if (action === 'multiplayer') { multiplayerPreference = 'multiplayer'; if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Multiplayer selected. Create or join a room.'); }
+  }
 });
 scene.add(lobby.group);
 const tableSpot = new THREE.SpotLight('#fff1d0', 0, 16, 0.7, 0.6, 1.2);

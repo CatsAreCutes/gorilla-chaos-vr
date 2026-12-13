@@ -1,6 +1,6 @@
 /* Snow yard: an outdoor Christmas snowball fight.
-   Squeeze a grip to scoop snow (hand low) or pick up a small ball, release it to throw.
-   Push balls along the ground with your hands and body and they grow. Stack three for a snowman.
+   Grip to scoop snow or pick up any snowball, including the biggest ones. Release to throw.
+   Roll snowballs to grow them, then stack big, medium and small for a decorated snowman.
    Gorilla bots in Santa hats throw snowballs back. */
 import * as THREE from 'three';
 import { audio } from './audio.js';
@@ -34,7 +34,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     const h = mesh(new THREE.SphereGeometry(1, 20, 12), std({ color: '#f7faff', roughness: 1 }), Math.cos(a) * r, -s * 0.35, Math.sin(a) * r);
     h.scale.set(s * 1.4, s * 0.8, s * 1.4);
   }
-  const exitPos = new THREE.Vector3(-9, 0, 10), spawn = new THREE.Vector3(0, 0.02, 11);
+  const exitPos = new THREE.Vector3(-9, 0, 10), spawn = new THREE.Vector3(0, 0, 11);
   const trees = [], obstacles = [];
   for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2 + R() * 0.3, r = S.half + 2 + R() * 6; trees.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, s: 1.3 + R() * 1.3, solid: false }); }
   for (let i = 0; i < 9; i++) {
@@ -193,6 +193,12 @@ export function createSnowYard({ ui, botCount = 8 }) {
     d.position.copy(head.pos); d.scale.setScalar(head.r); d.rotation.y = Math.atan2(px - head.pos.x, pz - head.pos.z);
     const nose = mesh(decoGeo.nose, decoMats.carrot, 0, -0.02, 1.4, d); nose.rotation.x = Math.PI / 2;
     mesh(decoGeo.eye, decoMats.coal, -0.33, 0.28, 0.9, d); mesh(decoGeo.eye, decoMats.coal, 0.33, 0.28, 0.9, d);
+    // Five little coal pieces make a curved smile under the carrot nose.
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 0.14, y = -0.13 - (1 - Math.abs(i) / 2) * 0.08;
+      const smile = mesh(decoGeo.button, decoMats.coal, x, y, 0.92, d);
+      smile.scale.setScalar(0.72);
+    }
     mesh(decoGeo.brim, decoMats.hat, 0, 0.82, 0, d); mesh(decoGeo.top, decoMats.hat, 0, 1.3, 0, d);
     const sc = mesh(decoGeo.scarf, decoMats.scarf, 0, -0.82, 0, d); sc.rotation.x = Math.PI / 2;
     const k = mid.r / head.r, dy = (mid.pos.y - head.pos.y) / head.r;
@@ -255,7 +261,8 @@ export function createSnowYard({ ui, botCount = 8 }) {
     group.add(g);
     return { g, arms, angry: false, head, x: 0, z: 0, tx: 0, tz: 0, hp: 3, down: 0, throwT: 0, kvx: 0, kvz: 0, flash: 0, ph: Math.random() * 6, windup: 0, retarget: 0 };
   }
-  const bots = Array.from({ length: botCount }, (_, i) => makeBot(i));
+  const bots = Array.from({ length: Math.max(0, Math.min(20, botCount)) }, (_, i) => makeBot(i));
+  let activeBotCount = bots.length;
   function placeBot(b) {
     for (let k = 0; k < 30; k++) {
       const a = Math.random() * Math.PI * 2, r = 6 + Math.random() * 7;
@@ -280,6 +287,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
 
   /* ---------- state ---------- */
   const API = { group, solids, spawn, active: false, ko: 0, hits: 0 };
+  API.setBotCount = count => { activeBotCount = Math.max(0, Math.min(bots.length, Math.floor(Number(count) || 0))); bots.forEach((b,i) => { b.g.visible = i < activeBotCount; if (i < activeBotCount) placeBot(b); else b.hp = 0; }); };
   const head = new THREE.Vector3(), chest = new THREE.Vector3(), prevHead = new THREE.Vector3(), headV = new THREE.Vector3();
   const hs = [0, 1].map(() => ({ held: false, ball: null, prev: new THREE.Vector3(), v: new THREE.Vector3(), has: false, tracked: false, pos: new THREE.Vector3() }));
   let t0 = 0, portalCool = 0, hudKey = '', _hd = new THREE.Vector3(), _ho = new THREE.Vector3();
@@ -297,9 +305,10 @@ export function createSnowYard({ ui, botCount = 8 }) {
     for (const b of balls) { if (b.alive) { b.alive = false; b.m.visible = false; } removeDeco(b); b.under = b.over = null; b.held = -1; }
     for (const s of shots) { s.alive = false; s.m.visible = false; }
     for (const h of hs) { h.held = false; h.ball = null; h.has = false; }
-    bots.forEach(placeBot);
-    for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 0.7, 0.1, spawn.z - 1.4 - i * 0.3), 0.1);
-    ui.banner('Snow yard', 'Swing your arms to walk. Squeeze near the ground to scoop snow. The bots only fight back if you hit them', '#7fd6ff', 6);
+    bots.slice(0, activeBotCount).forEach(placeBot);
+    const starterSizes = [0.38, 0.27, 0.17]; // big base, medium middle, small head
+    for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 1.05, starterSizes[i], spawn.z - 1.5), starterSizes[i]);
+    ui.banner('Snow yard', 'Grip to pick up any snowball. Stack big, medium and small, then admire your coal smile!', '#7fd6ff', 6);
   };
   API.stop = () => {
     API.active = false; group.visible = false;
@@ -401,8 +410,8 @@ export function createSnowYard({ ui, botCount = 8 }) {
       h.v.lerp(nv, 1 - Math.exp(-18 * dt));
       if (s.held && !h.held) {                       // grip pressed
         let near = null, nd = 1e9;
-        for (const b of balls) if (b.alive && b.held < 0 && b.r <= 0.3) { const d = b.pos.distanceTo(h.pos) - b.r; if (d < 0.14 && d < nd) { near = b; nd = d; } }
-        if (near) { if (near.under) { collapse(near); } near.held = i; near.thrown = false; h.ball = near; audio.cock(); ui.haptic(i, 0.3, 40); }
+        for (const b of balls) if (b.alive && b.held < 0) { const d = b.pos.distanceTo(h.pos) - b.r; const reach = Math.max(0.32, Math.min(0.62, b.r * 0.75)); if (d < reach && d < nd) { near = b; nd = d; } }
+        if (near) { if (near.under || near.over) collapse(near); near.held = i; near.thrown = false; h.ball = near; audio.cock(); ui.haptic(i, 0.3, 40); }
         else if (h.pos.y < 0.3) { const b = newBall(h.pos, 0.09); b.held = i; h.ball = b; audio.cock(); ui.haptic(i, 0.5, 60); splat(h.pos, 4, 1.2, 0.02); }
       } else if (!s.held && h.held && h.ball) {      // grip released: throw
         const b = h.ball; b.held = -1; h.ball = null;
@@ -417,7 +426,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     updateBalls(dt, head.x, head.z);
 
     /* bots */
-    bots.forEach((b, i) => {
+    bots.slice(0, activeBotCount).forEach((b, i) => {
       if (b.hp <= 0) {
         b.down -= dt; b.g.rotation.z = THREE.MathUtils.damp(b.g.rotation.z, 1.45, 8, dt); b.g.position.set(b.x, 0.25, b.z);
         if (b.down <= 0) placeBot(b);
@@ -497,7 +506,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     const key = API.ko + '|' + API.hits + '|' + built;
     if (key !== hudKey) { hudKey = key; ui.setHud('KOs ' + API.ko, 'Hit ' + API.hits + '  Snowmen ' + built); }
   };
-  API.state = () => ({ balls: balls.filter(b => b.alive).length, bots: bots.map(b => ({ hp: b.hp, x: b.x, z: b.z })), built, shots: shots.filter(s => s.alive).length });
+  API.state = () => ({ balls: balls.filter(b => b.alive).length, bots: bots.slice(0, activeBotCount).map(b => ({ hp: b.hp, x: b.x, z: b.z })), built, shots: shots.filter(s => s.alive).length });
   API._balls = balls; API._bots = bots; API.newBall = newBall;
   return API;
 }

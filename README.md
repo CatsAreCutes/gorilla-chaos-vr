@@ -109,3 +109,25 @@ Touch **SNOW YARD** on the lodge panel. Controllers are needed.
 - **Snow yard**: now a night scene with a moving aurora, stars and a moon, a crackling bonfire with embers, an igloo, giant candy canes, floating magic lights and glowing lamps.
 - **Chaos arena**: an aurora sky that changes color with each rule, floating confetti and huge spinning neon rings.
 - **Lodge**: a toy train circles the room, and the roulette table gets a dramatic spotlight while the rest of the room dims.
+
+## Multiplayer server foundation
+
+The repository now includes a Node.js WebSocket room server.
+
+- `server.js` serves the game and hosts real-time rooms.
+- `package.json` installs the WebSocket dependency and starts the server.
+- `render.yaml` describes a Render Node web service.
+- Rooms support public browsing, private six-character room codes, host ownership, up to 12 players, and joining an active room when a seat is open.
+- Multiplayer room mode selection is limited to the shared game modes. Bot selection is a solo-only feature and is not part of the room protocol.
+
+### Deploying the server on Render
+
+The multiplayer backend must run as a **Node Web Service**, not as a Static Site. In Render, create a Web Service from this repository and use:
+
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/health`
+
+The included `render.yaml` can also be used as a Blueprint. The room list and room state currently live in server memory, so rooms reset when the service restarts or redeploys.
+
+**Implementation status (December 2026):** the game now has a physical lodge computer for public/private room creation and joining, a room browser and code keyboard, a WebSocket client, remote player avatars with hand-position updates, host-controlled Chaos/Snow mode switching, automatic reconnect attempts, and solo/multiplayer selection. Multiplayer Snow Yard disables bots; solo Snow Yard keeps the selected bot count. The Render server still keeps rooms in memory, so a restart clears them. Gameplay-object synchronization (including shared snowballs, snowmen, scores, and round state) and multi-client/Quest testing are still outstanding. A safe non-weapon chance minigame would need to replace the old table mode before that can be included in multiplayer.
