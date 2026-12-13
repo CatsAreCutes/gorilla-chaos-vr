@@ -303,6 +303,7 @@ export function createSledHill({ ui }) {
     lateral: 0,
     lateralVelocity: 0,
     airborne: false,
+    airTime: 0,
     airY: 0,
     airVelocityY: 0,
     airForward: 0,
@@ -312,7 +313,7 @@ export function createSledHill({ ui }) {
       this.active = true; this.finished = false; this.airborne = false;
       this.speed = 4.5; this.score = 0; this.boost = 100; this.boosting = false; this.obstacleCooldown = 0;
       this.combo = 0; this.comboTime = 0; this.progress = 0; this.lateral = 0; this.lateralVelocity = 0;
-      this.airY = startHeight; this.airVelocityY = 0; this.airForward = 0;
+      this.airY = startHeight; this.airVelocityY = 0; this.airForward = 0; this.airTime = 0;
       this.position.copy(this.spawn); this.lastHill = -1; this.hudTimer = 0;
       pickups.forEach(item => { item.collected = false; item.group.visible = true; });
       hazards.forEach(item => { item.hit = false; item.group.visible = true; });
@@ -387,6 +388,8 @@ export function createSledHill({ ui }) {
           const rampSlope = surfaceSlope(rampEnd);
           const rampFactor = Math.sqrt(1 + rampSlope * rampSlope);
           this.airborne = true;
+          this.airTime = 0;
+          audio.bell();
           this.airY = surfaceHeight(rampEnd);
           this.airVelocityY = this.speed * rampSlope / rampFactor;
           this.airForward = this.speed / rampFactor;
@@ -394,6 +397,7 @@ export function createSledHill({ ui }) {
         }
         this.position.set(this.lateral, surfaceHeight(this.progress), -this.progress);
       } else {
+        this.airTime += dt;
         this.progress += this.airForward * dt;
         this.airVelocityY -= 9.81 * dt;
         this.airY += this.airVelocityY * dt;
@@ -404,9 +408,10 @@ export function createSledHill({ ui }) {
         if (this.airY <= 0) {
           this.airY = 0; this.position.y = 0;
           this.finished = true; this.active = false; this.boosting = false;
-          this.score += Math.round(this.speed * 12);
-          ui?.setHud?.('RUN COMPLETE  •  SCORE ' + this.score, 'Trigger: ride again  •  Grip: lodge');
-          ui?.banner?.('YOU MADE IT!  SCORE ' + this.score, 'Trigger to ride again, or squeeze grip to return to the lodge.', '#ffe16a', 6);
+          const airtimeBonus = Math.round(this.airTime * 180);
+          this.score += Math.round(this.speed * 12) + airtimeBonus;
+          ui?.setHud?.('RUN COMPLETE  •  SCORE ' + this.score, 'AIR BONUS +' + airtimeBonus + '  •  Trigger: again  •  Grip: lodge');
+          ui?.banner?.('YOU MADE IT!  SCORE ' + this.score, 'AIR BONUS +' + airtimeBonus + '  •  Trigger to ride again, grip for lodge.', '#ffe16a', 6);
           audio.bell();
         }
       }
