@@ -562,6 +562,7 @@ function startSnow() {
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0; invuln = 0;
   rig.position.copy(snow.spawn);
+  grav.set(0, BASE_G, 0);
   deathTarget = 0; hud.key = '';
   snow.start();
   syncMusic();
@@ -689,44 +690,6 @@ const _tp = [], _hd3 = new THREE.Vector3(), _rt3 = new THREE.Vector3();
 function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
-
-  if (mode === 'snow') {
-    /* Snow Yard is stationary: the rig origin stays on the snow at Y=0.
-       XR local-floor keeps the camera at normal standing height. Only the
-       tracked hand spheres move; touching the snow never moves the player. */
-    let tx = 0;
-    for (const h of hands) {
-      const gp = h.src && h.src.gamepad;
-      if (!gp || !gp.axes || h.src.handedness !== 'right') continue;
-      tx = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
-    }
-    const deadzone = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
-    const wantTurn = -deadzone(tx) * TURN_SPEED;
-    turnVel += (wantTurn - turnVel) * (1 - Math.exp(-9 * dt));
-    if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
-
-    for (const [i, h] of hands.entries()) {
-      h.tracked = handLocal(h, h.local);
-      h.ball.visible = h.tracked;
-      if (!h.tracked) {
-        h.has = false;
-        setHandTouch(h, i, false);
-        continue;
-      }
-      h.ball.position.copy(h.local);
-      h.has = true;
-      toWorld(h.local, h.world);
-      const nearGround = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
-      const touchingSnow = nearGround && _cn.y > 0.6;
-      setHandTouch(h, i, touchingSnow);
-    }
-
-    rig.position.y = 0;
-    vel.set(0, 0, 0);
-    launchVel.set(0, 0, 0);
-    wasTouching = false;
-    return;
-  }
 
   if (mode === 'roulette') {
     hands.forEach(h => {
