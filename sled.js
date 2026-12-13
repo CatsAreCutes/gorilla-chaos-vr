@@ -88,7 +88,7 @@ export function createSledHill({ ui }) {
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), std({ color: '#d8e9f6', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, -0.65, -95);
+  ground.position.set(0, 0, -95);
   group.add(ground);
 
   function addPatch(start, end, tint, ramp = false) {
@@ -237,6 +237,7 @@ export function createSledHill({ ui }) {
   const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.12, transparent: true, opacity: 0.82, depthWrite: false }));
   flakes.frustumCulled = false; group.add(flakes);
 
+  let lastVisualTime = 0;
   const api = {
     group,
     spawn: new THREE.Vector3(0, startHeight, 0),
@@ -258,6 +259,7 @@ export function createSledHill({ ui }) {
       this.speed = 3.2; this.progress = 0; this.lateral = 0; this.lateralVelocity = 0;
       this.airY = startHeight; this.airVelocityY = 0; this.airForward = 0;
       this.position.copy(this.spawn); this.lastHill = -1; this.hudTimer = 0;
+      sledVisual.position.set(this.spawn.x, this.spawn.y, this.spawn.z + 0.55); sledVisual.rotation.set(0, 0, 0);
       group.visible = true; sledVisual.visible = true;
       ui?.banner?.('SLED HILL!', 'Move both hands left or right to steer. Five hills, then a giant ramp!', '#55d8ff', 4);
       ui?.setHud?.('HILL 1 / 5', 'Hands steer');
@@ -267,7 +269,6 @@ export function createSledHill({ ui }) {
       this.active = false; this.finished = false; group.visible = false;
     },
     update(dt, time, steer = 0) {
-      this.updateVisuals(time);
       if (!this.active || this.finished) return this.position;
       steer = THREE.MathUtils.clamp(steer, -1, 1);
       if (!this.airborne) {
@@ -324,12 +325,19 @@ export function createSledHill({ ui }) {
       return this.position;
     },
     updateVisuals(time, center) {
-      sky.update(time, center || this.position);
+      const focus = center || this.position;
+      sky.update(time, focus);
+      const dt = lastVisualTime ? THREE.MathUtils.clamp(time - lastVisualTime, 0, 0.05) : 0;
+      lastVisualTime = time;
       const p = flakeGeo.attributes.position.array;
       for (let i = 0; i < flakeCount; i++) {
-        p[i * 3 + 1] -= 0.45;
-        p[i * 3] += Math.sin(time * 0.4 + i) * 0.002;
-        if (p[i * 3 + 1] < -2) p[i * 3 + 1] = 52;
+        p[i * 3 + 1] -= dt * 7;
+        p[i * 3] += Math.sin(time * 0.4 + i) * dt * 0.25;
+        if (p[i * 3 + 1] < focus.y - 3) {
+          p[i * 3] = focus.x + (Math.random() - 0.5) * 70;
+          p[i * 3 + 1] = focus.y + 20 + Math.random() * 30;
+          p[i * 3 + 2] = focus.z - Math.random() * 110;
+        }
       }
       flakeGeo.attributes.position.needsUpdate = true;
     }
