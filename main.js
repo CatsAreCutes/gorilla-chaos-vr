@@ -8,6 +8,7 @@ import { music } from './music.js';
 import { audio } from './audio.js';
 import { createSky } from './sky.js';
 import { createSnowYard, S as SNOW } from './snow.js';
+import { createSledHill } from './sled.js';
 import { Multiplayer } from './multiplayer.js';
 
 /* ------------------------------------------------------------------
@@ -93,7 +94,7 @@ multiplayer.on('joined', msg => {
   multiplayerPreference = 'multiplayer';
   showBanner('Room joined', 'You are connected to the lodge', '#3dff7a', 3);
   const m = msg.room?.mode;
-  if (m === 'chaos') startChaos(false); else if (m === 'snow') startSnow(false); else enterLobby(true, false);
+  if (m === 'chaos') startChaos(false); else if (m === 'snow') startSnow(false); else if (m === 'sled') startSled(false); else enterLobby(true, false);
   if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Connected: ' + msg.room.code);
 });
 multiplayer.on('disconnected', () => { if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Disconnected - reconnecting is available'); });
@@ -103,6 +104,7 @@ multiplayer.on('room-updated', msg => {
   const m = msg.room?.mode;
   if (m === 'chaos' && mode !== 'chaos') startChaos(false);
   else if (m === 'snow' && mode !== 'snow') startSnow(false);
+  else if (m === 'sled' && mode !== 'sled') startSled(false);
   else if (m === 'lobby' && mode !== 'lobby') enterLobby(true, false);
 });
 const bgCur = new THREE.Color('#35e0a1');
@@ -491,7 +493,7 @@ let rule = NONE, ruleT = 0, ruleDur = 6;
 const wind = new THREE.Vector3(), grav = new THREE.Vector3(0, BASE_G, 0);
 let spinT = 0;
 let gameState = 'preview';  // preview | play | over   (only used by the chaos arena)
-let mode = 'lobby';         // lobby | roulette | chaos
+let mode = 'lobby';         // lobby | roulette | chaos | snow | sled
 let hudLeft = 'Lobby', hudRight = '';
 let deathA = 0, deathTarget = 0;
 let time = 0, playT = 0, score = 0, lives = 3, best = 0, invuln = 0, bestShown = false, stun = 0, turnVel = 0;
@@ -622,7 +624,7 @@ function drawHud() {
 
 /* ---------- game flow ---------- */
 function respawn(high) {
-  rig.position.copy(mode === 'chaos' ? (high ? SPAWN_HI : SPAWN) : mode === 'snow' ? snow.spawn : lobby.spawn);
+  rig.position.copy(mode === 'chaos' ? (high ? SPAWN_HI : SPAWN) : mode === 'snow' ? snow.spawn : mode === 'sled' ? sled.spawn : lobby.spawn);
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0;
 }
 function startGame() {
@@ -655,10 +657,12 @@ function hurt() {
 function onSelectHand(i) {
   if (mode === 'roulette') roulette.onSelect(i);
   else if (mode === 'chaos' && gameState === 'over') startGame();
+  else if (mode === 'sled' && sled.finished) { sled.start(); rig.position.copy(sled.position); }
 }
 function onSqueezeHand(i) {
   if (mode === 'roulette') roulette.onSqueeze(i);
   else if (mode === 'chaos' && gameState === 'over') enterLobby();
+  else if (mode === 'sled' && sled.finished) enterLobby();
 }
 
 /* ---------- modes: the Christmas lodge, roulette at its table, and the chaos arena ---------- */
@@ -667,7 +671,8 @@ function enterLobby(quiet, announceMode = true) {
   if (roulette.active) roulette.stop();
   mode = 'lobby'; gameState = 'preview';
   if (snow.active) snow.stop();
-  arena.visible = false; lobby.group.visible = true; snow.group.visible = false; solids = lobby.solids;
+  if (sled.active) sled.stop();
+  arena.visible = false; lobby.group.visible = true; snow.group.visible = false; sled.group.visible = false; solids = lobby.solids;
   rule = NONE; ruleT = 0; ruleDur = 6; grav.set(0, BASE_G, 0); wind.set(0, 0, 0);
   lava.visible = false; lavaMat.opacity = 0; lavaLevel = LAVA_BASE;
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0; invuln = 0;
@@ -684,7 +689,8 @@ function startChaos(announceMode = true) {
   if (roulette.active) roulette.stop();
   mode = 'chaos';
   if (snow.active) snow.stop();
-  arena.visible = true; lobby.group.visible = false; snow.group.visible = false; solids = arenaSolids;
+  if (sled.active) sled.stop();
+  arena.visible = true; lobby.group.visible = false; snow.group.visible = false; sled.group.visible = false; solids = arenaSolids;
   deathTarget = 0;
   syncMusic();
   startGame();
@@ -695,7 +701,8 @@ function startSnow(announceMode = true) {
   if (announceMode) multiplayer.setMode('snow');
   if (roulette.active) roulette.stop();
   mode = 'snow'; gameState = 'preview';
-  arena.visible = false; lobby.group.visible = false; snow.group.visible = true; solids = snow.solids;
+  if (sled.active) sled.stop();
+  arena.visible = false; lobby.group.visible = false; snow.group.visible = true; sled.group.visible = false; solids = snow.solids;
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0; invuln = 0;
   rig.position.copy(snow.spawn);
@@ -703,6 +710,21 @@ function startSnow(announceMode = true) {
   deathTarget = 0; hud.key = '';
   snow.setBotCount(multiplayerPreference === 'multiplayer' ? 0 : lobby.bots);
   snow.start();
+  syncMusic();
+}
+function startSled(announceMode = true) {
+  if (announceMode && multiplayerPreference === 'multiplayer' && !multiplayer.room) { showBanner('Join a room first', 'Use the lodge computer to create or join a room', '#ff3d7f', 3); return; }
+  if (announceMode && multiplayer.room && multiplayer.self?.id !== multiplayer.hostId) { showBanner('Host chooses the mode', 'Wait for the room host to start the game', '#ffd23f', 3); return; }
+  if (announceMode) multiplayer.setMode('sled');
+  if (roulette.active) roulette.stop();
+  if (snow.active) snow.stop();
+  mode = 'sled'; gameState = 'preview';
+  arena.visible = false; lobby.group.visible = false; snow.group.visible = false; sled.group.visible = true; solids = [];
+  rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
+  vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0; invuln = 0;
+  sled.start(); rig.position.copy(sled.position);
+  grav.set(0, BASE_G, 0);
+  deathTarget = 0; hud.key = '';
   syncMusic();
 }
 function startRoulette() {
@@ -826,10 +848,31 @@ let swingSpeed = 0;
 const _swp = new THREE.Vector3();
 const _tp = [], _hd3 = new THREE.Vector3(), _rt3 = new THREE.Vector3();
 const _computerTouchPoints = [];
+function stepSled(dt) {
+  let handX = 0, count = 0;
+  hands.forEach((h, i) => {
+    h.tracked = handLocal(h, h.local);
+    if (!h.tracked) {
+      h.ball.visible = false; h.has = false; h.touching = false;
+      updateTrackedHandModel(h); setHandTouch(h, i, false); return;
+    }
+    h.ball.visible = !h.src?.hand;
+    h.ball.position.copy(h.local);
+    toWorld(h.local, h.world);
+    updateTrackedHandModel(h);
+    h.has = false; h.touching = false;
+    handX += h.local.x - camera.position.x; count++;
+    setHandTouch(h, i, false);
+  });
+  const steer = count ? clamp((handX / count) * 2.1, -1, 1) : 0;
+  const position = sled.update(dt, time, steer);
+  rig.position.copy(position);
+}
 function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
 
+  if (mode === 'sled') { stepSled(dt); return; }
   if (mode === 'roulette') {
     hands.forEach(h => {
       h.tracked = handLocal(h, h.local);
@@ -1006,7 +1049,7 @@ function tickBanner(dt) {
 function visuals(dt) {
   const k = 1 - Math.exp(-3 * dt);
   if (mode !== 'chaos') {
-    const out = mode === 'snow';
+    const out = mode === 'snow' || mode === 'sled';
     bgCur.lerp(out ? dayBg : lodgeBg, k);
     scene.fog.color.copy(bgCur);
     scene.fog.near += ((out ? 14 : 8) - scene.fog.near) * k; scene.fog.far += ((out ? 70 : 45) - scene.fog.far) * k;
@@ -1068,6 +1111,9 @@ function preview() {
   } else if (mode === 'snow') {
     camera.position.set(Math.cos(a) * 12, 4.5, Math.sin(a) * 12);
     camera.lookAt(0, 1, 0);
+  } else if (mode === 'sled') {
+    camera.position.set(24 + Math.cos(a) * 16, sled.spawn.y + 17, 18);
+    camera.lookAt(0, 17, -88);
   } else {
     camera.position.set(Math.cos(a) * 8.5, 3.2, Math.sin(a) * 8.5);
     camera.lookAt(0, 1.2, 0);
@@ -1111,6 +1157,7 @@ function tick(dt, presenting) {
   if (mode !== 'chaos') {
     tableSpot.intensity += ((mode === 'roulette' ? 90 : 0) - tableSpot.intensity) * (1 - Math.exp(-3 * dt));
     if (mode === 'snow') snow.update(dt, time);
+    else if (mode === 'sled') sled.updateVisuals(time, rig.position);
     else { lobby.update(dt, time); gore.update(dt); roulette.update(dt); }
     deathA += (deathTarget - deathA) * (1 - Math.exp(-4 * dt));
     death.visible = deathA > 0.02; death.material.opacity = deathA * 0.75;
@@ -1153,6 +1200,7 @@ const lobby = buildLobby({
   onGore() { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; },
   onChaos() { startChaos(); },
   onSnow() { startSnow(); },
+  onSled() { startSled(); },
   onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); },
   onNetwork(action, value) {
     if (action === 'refresh') multiplayer.list();
@@ -1190,6 +1238,13 @@ const snow = createSnowYard({
   }
 });
 scene.add(snow.group);
+const sled = createSledHill({
+  ui: {
+    banner: showBanner,
+    setHud(l, r) { hudLeft = l; hudRight = r; hud.key = ''; }
+  }
+});
+scene.add(sled.group);
 const _hd2 = new THREE.Vector3(), _sc = new THREE.Vector3();
 const roulette = createRoulette({
   lobby, gore, envMap,
@@ -1216,22 +1271,22 @@ const roulette = createRoulette({
 /* ---------- small wrist menu: press X or Y on the left controller, poke buttons with the right hand ---------- */
 const _mn = new THREE.Vector3(), _mh = new THREE.Vector3();
 const menu = (() => {
-  const W = 0.24, Hh = 0.30, cv = document.createElement('canvas'); cv.width = 480; cv.height = 600;
+  const W = 0.24, Hh = 0.35, cv = document.createElement('canvas'); cv.width = 480; cv.height = 700;
   const x = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
   mesh.renderOrder = 997; mesh.visible = false; scene.add(mesh);
   const items = [
     { id: 'roulette', col: 0, row: 0, span: 2 }, { id: 'bm', col: 0, row: 1 }, { id: 'bp', col: 1, row: 1 },
     { id: 'gore', col: 0, row: 2 }, { id: 'music', col: 1, row: 2 },
-    { id: 'snow', col: 0, row: 3 }, { id: 'chaos', col: 1, row: 3 }, { id: 'lodge', col: 0, row: 4 }, { id: 'close', col: 1, row: 4 }
+    { id: 'snow', col: 0, row: 3 }, { id: 'chaos', col: 1, row: 3 }, { id: 'sled', col: 0, row: 4 }, { id: 'lodge', col: 1, row: 4 }, { id: 'close', col: 0, row: 5, span: 2 }
   ];
-  const rect = it => ({ x: 20 + it.col * 230, y: 90 + it.row * 100, w: it.span ? 440 : 210, h: 86 });
+  const rect = it => ({ x: 20 + it.col * 230, y: 70 + it.row * 102, w: it.span ? 440 : 210, h: 84 });
   const label = id => ({
     roulette: roulette.active ? 'STOP ROULETTE' : 'START ROULETTE', bm: 'BOTS -', bp: 'BOTS +',
     gore: 'GORE: ' + (lobby.gore ? 'ON' : 'OFF'), music: 'MUSIC: ' + (musicWanted ? 'ON' : 'OFF'),
-    snow: 'SNOW YARD', chaos: 'CHAOS', lodge: 'LODGE', close: 'CLOSE'
+    snow: 'SNOW YARD', chaos: 'CHAOS', sled: 'SLED HILL', lodge: 'LODGE', close: 'CLOSE'
   }[id]);
-  const colors = { roulette: '#b3121f', bm: '#1d4f9a', bp: '#1d4f9a', gore: '#6b1a2c', music: '#1f6b3a', snow: '#1d6fa5', chaos: '#8a2fb0', lodge: '#7a5a1c', close: '#444444' };
+  const colors = { roulette: '#b3121f', bm: '#1d4f9a', bp: '#1d4f9a', gore: '#6b1a2c', music: '#1f6b3a', snow: '#1d6fa5', chaos: '#8a2fb0', sled: '#267aa6', lodge: '#7a5a1c', close: '#444444' };
   const rr = (px, py, w, h, r) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); };
   const api = { mesh, open: false, cool: 0, flash: null, flashT: 0 };
   api.draw = () => {
@@ -1255,6 +1310,7 @@ const menu = (() => {
     else if (id === 'gore') { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; }
     else if (id === 'music') { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
     else if (id === 'snow') startSnow();
+    else if (id === 'sled') startSled();
     else if (id === 'chaos') startChaos();
     else if (id === 'lodge') enterLobby(false, false);
     else if (id === 'close') api.open = false;
