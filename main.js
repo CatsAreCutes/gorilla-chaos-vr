@@ -356,9 +356,10 @@ function updateTrackedHandModel(h) {
     rig.worldToLocal(_handJointWorld);
     return _handJointWorld.clone();
   };
-  visual.root.visible=true;
   const wrist=localJoint('wrist'), mid=localJoint('middle-finger-metacarpal');
-  if(wrist && mid){
+  if(!wrist){visual.root.visible=false;h.touchWorld.copy(h.world);return;}
+  visual.root.visible=true;
+  if(mid){
     visual.palm.position.copy(wrist).lerp(mid,0.48);
     _handDir.copy(mid).sub(wrist);
     if(_handDir.lengthSq()>1e-6) visual.palm.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),_handDir.normalize());
