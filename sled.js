@@ -3,6 +3,7 @@
    then launches from the final ramp. */
 import * as THREE from 'three';
 import { createSky } from './sky.js';
+import { audio } from './audio.js';
 
 const WIDTH = 16;
 const RAIL_X = WIDTH / 2 + 0.22;
@@ -28,7 +29,7 @@ for (let i = 0; i < hillDefs.length; i++) {
 const courseEnd = sections[sections.length - 1].end;
 const rampLength = 15;
 const rampEnd = courseEnd + rampLength;
-const rampRise = 7;
+const rampRise = 11.5;
 
 function surfaceHeight(progress) {
   const p = Math.max(0, progress);
@@ -223,7 +224,54 @@ export function createSledHill({ ui }) {
   }
   const frontBadge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.04), std({ color: '#ffe16a', emissive: '#ffbd30', emissiveIntensity: 0.35 }));
   frontBadge.position.set(0, 0.48, -0.78); sledVisual.add(frontBadge);
+  const turboJets = [-0.38, 0.38].map(x => {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 9),
+      new THREE.MeshStandardMaterial({ color: '#35dfff', emissive: '#079dff', emissiveIntensity: 2.2, transparent: true, opacity: 0.92 }));
+    flame.rotation.x = Math.PI / 2;
+    flame.position.set(x, 0.16, 1.2);
+    flame.visible = false;
+    sledVisual.add(flame);
+    return flame;
+  });
   group.add(sledVisual);
+
+  /* Floating star rings refill the turbo meter. */
+  const pickups = [];
+  const pickupCoreMat = new THREE.MeshStandardMaterial({ color: '#ffe36b', emissive: '#ff9d00', emissiveIntensity: 1.35, metalness: 0.35, roughness: 0.22 });
+  const pickupRingMat = new THREE.MeshBasicMaterial({ color: '#7ef7ff' });
+  const pickupGeo = new THREE.OctahedronGeometry(0.38, 1);
+  const pickupRingGeo = new THREE.TorusGeometry(0.58, 0.055, 8, 28);
+  for (let i = 0, p = 10; p < courseEnd - 4; i++, p += 6.3) {
+    const x = Math.sin(i * 1.42) * 4.7;
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(pickupGeo, pickupCoreMat);
+    const ring = new THREE.Mesh(pickupRingGeo, pickupRingMat);
+    ring.rotation.y = Math.PI / 2;
+    g.add(core, ring);
+    g.position.set(x, surfaceHeight(p) + 1.3, -p);
+    group.add(g);
+    pickups.push({ group: g, progress: p, x, collected: false, phase: i * 0.8 });
+  }
+
+  /* Soft snow bumpers make the ride a little slalom challenge. */
+  const hazards = [];
+  const bumperMat = new THREE.MeshStandardMaterial({ color: '#e8f7ff', emissive: '#63bfe8', emissiveIntensity: 0.25, roughness: 0.8 });
+  const bumperBandMat = new THREE.MeshStandardMaterial({ color: '#3e9dc5', emissive: '#11668d', emissiveIntensity: 0.7, metalness: 0.35, roughness: 0.3 });
+  for (let i = 0; i < 8; i++) {
+    const p = 22 + i * 19.5;
+    if (p > courseEnd - 7) break;
+    const x = (i % 2 ? 1 : -1) * (3.4 + (i % 3) * 0.45);
+    const g = new THREE.Group();
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.82, 16, 12), bumperMat);
+    ball.scale.set(1.05, 0.78, 0.95);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 8, 28), bumperBandMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = 0.08;
+    g.add(ball, band);
+    g.position.set(x, surfaceHeight(p) + 0.5, -p);
+    group.add(g);
+    hazards.push({ group: g, progress: p, x, hit: false, phase: i * 1.7 });
+  }
 
   const flakeCount = 420;
   const flakePositions = new Float32Array(flakeCount * 3);
@@ -245,6 +293,12 @@ export function createSledHill({ ui }) {
     active: false,
     finished: false,
     speed: 0,
+    score: 0,
+    boost: 100,
+    boosting: false,
+    obstacleCooldown: 0,
+    combo: 0,
+    comboTime: 0,
     progress: 0,
     lateral: 0,
     lateralVelocity: 0,
@@ -256,34 +310,78 @@ export function createSledHill({ ui }) {
     lastHill: -1,
     start() {
       this.active = true; this.finished = false; this.airborne = false;
-      this.speed = 3.2; this.progress = 0; this.lateral = 0; this.lateralVelocity = 0;
+      this.speed = 4.5; this.score = 0; this.boost = 100; this.boosting = false; this.obstacleCooldown = 0;
+      this.combo = 0; this.comboTime = 0; this.progress = 0; this.lateral = 0; this.lateralVelocity = 0;
       this.airY = startHeight; this.airVelocityY = 0; this.airForward = 0;
       this.position.copy(this.spawn); this.lastHill = -1; this.hudTimer = 0;
+      pickups.forEach(item => { item.collected = false; item.group.visible = true; });
+      hazards.forEach(item => { item.hit = false; item.group.visible = true; });
       sledVisual.position.set(this.spawn.x, this.spawn.y, this.spawn.z + 0.55); sledVisual.rotation.set(0, 0, 0);
       group.visible = true; sledVisual.visible = true;
-      ui?.banner?.('SLED HILL!', 'Move both hands left or right to steer. Five hills, then a giant ramp!', '#55d8ff', 4);
-      ui?.setHud?.('HILL 1 / 5', 'Hands steer');
+      ui?.banner?.('SLED HILL!', 'Thumbstick: steer  •  Push forward: accelerate  •  Trigger: TURBO!', '#55d8ff', 5);
+      ui?.setHud?.('HILL 1 / 5', 'Stick: steer  •  Trigger: turbo');
       return this.position;
     },
     stop() {
       this.active = false; this.finished = false; group.visible = false;
     },
-    update(dt, time, steer = 0) {
+    update(dt, time, steer = 0, throttle = 0, turboButton = false) {
       if (!this.active || this.finished) return this.position;
       steer = THREE.MathUtils.clamp(steer, -1, 1);
+      throttle = THREE.MathUtils.clamp(throttle, -1, 1);
+      this.obstacleCooldown = Math.max(0, this.obstacleCooldown - dt);
+      this.comboTime -= dt;
+      if (this.comboTime <= 0) this.combo = 0;
+      this.boosting = !!turboButton && this.boost > 0.5;
+
       if (!this.airborne) {
         const slope = surfaceSlope(this.progress);
         const denom = Math.sqrt(1 + slope * slope);
         const gravityAlong = -9.81 * slope / denom;
-        const drag = slope > 0 ? 0.18 : 0.07;
-        this.speed = THREE.MathUtils.clamp(this.speed + (gravityAlong - drag) * dt, 4.5, 31);
+        const drag = slope > 0 ? 0.24 : 0.11;
+        const turboAccel = this.boosting ? 18 : 0;
+        this.speed = THREE.MathUtils.clamp(this.speed + (gravityAlong + throttle * 8 + turboAccel - drag) * dt, 2.5, 42);
+        if (this.boosting) this.boost = Math.max(0, this.boost - 34 * dt);
+        else this.boost = Math.min(100, this.boost + 3.5 * dt);
         const pathFactor = denom;
         this.progress += (this.speed / pathFactor) * dt;
-        this.lateralVelocity += steer * 12.5 * dt;
-        this.lateralVelocity *= Math.exp(-3.1 * dt);
+        this.lateralVelocity += steer * (12 + this.speed * 0.2) * dt;
+        this.lateralVelocity = THREE.MathUtils.clamp(this.lateralVelocity, -13, 13);
+        this.lateralVelocity *= Math.exp(-2.5 * dt);
         this.lateral += this.lateralVelocity * dt;
-        if (this.lateral > 6.15) { this.lateral = 6.15; this.lateralVelocity = Math.min(0, this.lateralVelocity) * 0.25; }
-        if (this.lateral < -6.15) { this.lateral = -6.15; this.lateralVelocity = Math.max(0, this.lateralVelocity) * 0.25; }
+        if (this.lateral > 6.15) { this.lateral = 6.15; this.lateralVelocity = Math.min(0, this.lateralVelocity) * 0.2; }
+        if (this.lateral < -6.15) { this.lateral = -6.15; this.lateralVelocity = Math.max(0, this.lateralVelocity) * 0.2; }
+
+        /* Grab a star ring for points, turbo, and a combo bonus. */
+        for (const item of pickups) {
+          if (item.collected || Math.abs(this.progress - item.progress) > 1.25 || Math.abs(this.lateral - item.x) > 1.35) continue;
+          item.collected = true; item.group.visible = false;
+          this.combo = this.comboTime > 0 ? this.combo + 1 : 1;
+          this.comboTime = 2.5;
+          this.score += 100 * this.combo;
+          this.boost = Math.min(100, this.boost + 28);
+          audio.bell();
+          ui?.haptic?.(0, 0.45, 65); ui?.haptic?.(1, 0.45, 65);
+          ui?.banner?.('STAR +' + (100 * this.combo), 'Turbo refilled! Combo x' + this.combo, '#ffe36b', 0.8);
+        }
+
+        /* Bumpers slow the sled and give a sideways nudge. */
+        if (this.obstacleCooldown <= 0) {
+          for (const bumper of hazards) {
+            const close = Math.abs(this.progress - bumper.progress) < 1.15 && Math.abs(this.lateral - bumper.x) < 1.4;
+            if (!close || bumper.hit) continue;
+            bumper.hit = true; this.speed = Math.max(4, this.speed * 0.68);
+            this.lateralVelocity += this.lateral < bumper.x ? -7 : 7;
+            this.boost = Math.max(0, this.boost - 10);
+            this.score = Math.max(0, this.score - 25);
+            this.obstacleCooldown = 0.9;
+            audio.thud();
+            ui?.haptic?.(0, 0.75, 110); ui?.haptic?.(1, 0.75, 110);
+            ui?.banner?.('SNOW BUMPER!', 'Dodge the blue snow piles!', '#82dfff', 0.8);
+            break;
+          }
+        }
+        hazards.forEach(item => { if (this.progress > item.progress + 2) item.hit = false; });
         if (this.progress >= rampEnd) {
           this.progress = rampEnd;
           const rampSlope = surfaceSlope(rampEnd);
@@ -292,6 +390,7 @@ export function createSledHill({ ui }) {
           this.airY = surfaceHeight(rampEnd);
           this.airVelocityY = this.speed * rampSlope / rampFactor;
           this.airForward = this.speed / rampFactor;
+          this.boosting = false;
         }
         this.position.set(this.lateral, surfaceHeight(this.progress), -this.progress);
       } else {
@@ -304,23 +403,29 @@ export function createSledHill({ ui }) {
         this.position.set(this.lateral, this.airY, -this.progress);
         if (this.airY <= 0) {
           this.airY = 0; this.position.y = 0;
-          this.finished = true; this.active = false;
-          ui?.setHud?.('RUN COMPLETE', 'Trigger: ride again  •  Grip: lodge');
-          ui?.banner?.('YOU MADE IT!', 'Trigger to ride again, or squeeze grip to return to the lodge.', '#ffe16a', 6);
+          this.finished = true; this.active = false; this.boosting = false;
+          this.score += Math.round(this.speed * 12);
+          ui?.setHud?.('RUN COMPLETE  •  SCORE ' + this.score, 'Trigger: ride again  •  Grip: lodge');
+          ui?.banner?.('YOU MADE IT!  SCORE ' + this.score, 'Trigger to ride again, or squeeze grip to return to the lodge.', '#ffe16a', 6);
+          audio.bell();
         }
       }
       sledVisual.position.set(this.position.x, this.position.y, this.position.z + 0.55);
       const angle = this.airborne ? Math.atan2(this.airVelocityY, Math.max(1, this.airForward)) : Math.atan(surfaceSlope(this.progress));
       sledVisual.rotation.x = angle;
       sledVisual.rotation.y = -steer * 0.18;
-      sledVisual.rotation.z = -steer * 0.09;
+      sledVisual.rotation.z = -steer * 0.12;
+      turboJets.forEach((flame, i) => { flame.visible = this.boosting; flame.scale.setScalar(this.boosting ? 0.8 + 0.35 * Math.sin(time * 28 + i) : 0.001); });
+      pickups.forEach(item => { if (item.group.visible) { item.group.rotation.y += dt * 1.8; item.group.rotation.z = Math.sin(time * 2 + item.phase) * 0.16; } });
+      hazards.forEach(item => { if (item.group.visible) item.group.rotation.y = Math.sin(time * 2 + item.phase) * 0.25; });
       this.hudTimer -= dt;
       if (this.hudTimer <= 0 && !this.finished) {
         this.hudTimer = 0.18;
         const index = Math.min(4, sections.findIndex(section => this.progress <= section.end));
         const hillIndex = index < 0 ? 4 : index;
         const label = this.airborne ? 'BIG AIR!' : 'HILL ' + (hillIndex + 1) + ' / 5';
-        ui?.setHud?.(label, Math.round(this.speed * 3.6) + ' km/h');
+        const turboLabel = '★ ' + this.score + '  •  TURBO ' + Math.round(this.boost) + '%';
+        ui?.setHud?.(label + '  •  ' + Math.round(this.speed * 3.6) + ' KM/H', turboLabel);
       }
       return this.position;
     },
