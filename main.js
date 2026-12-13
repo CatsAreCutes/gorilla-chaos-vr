@@ -53,6 +53,7 @@ document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new THREE.Scene();
 const multiplayer = new Multiplayer();
+let multiplayerPreference = 'solo';
 multiplayer.connect();
 const remotePlayers = new Map();
 const remotePalette = [0xff3d7f, 0x00d9ff, 0xffd23f, 0x70e04b, 0xb56bff, 0xff8a32];
@@ -87,6 +88,7 @@ function updateRemotePlayers() {
 }
 multiplayer.on('player-left', msg => removeRemotePlayer(msg.playerId));
 multiplayer.on('joined', msg => {
+  multiplayerPreference = 'multiplayer';
   showBanner('Room joined', 'You are connected to the lodge', '#3dff7a', 3);
   const m = msg.room?.mode;
   if (m === 'chaos') startChaos(false); else if (m === 'snow') startSnow(false); else enterLobby(true, false);
@@ -598,6 +600,8 @@ function enterLobby(quiet, announceMode = true) {
   if (!quiet) showBanner('Christmas lodge', 'Touch the portal for chaos, or the menu panel for roulette', '#ff3d3d', 5);
 }
 function startChaos(announceMode = true) {
+  if (announceMode && multiplayerPreference === 'multiplayer' && !multiplayer.room) { showBanner('Join a room first', 'Use the lodge computer to create or join a room', '#ff3d7f', 3); return; }
+  if (announceMode && multiplayer.room && multiplayer.self?.id !== multiplayer.hostId) { showBanner('Host chooses the mode', 'Wait for the room host to start the game', '#ffd23f', 3); return; }
   if (announceMode) multiplayer.setMode('chaos');
   if (roulette.active) roulette.stop();
   mode = 'chaos';
@@ -608,6 +612,8 @@ function startChaos(announceMode = true) {
   startGame();
 }
 function startSnow(announceMode = true) {
+  if (announceMode && multiplayerPreference === 'multiplayer' && !multiplayer.room) { showBanner('Join a room first', 'Use the lodge computer to create or join a room', '#ff3d7f', 3); return; }
+  if (announceMode && multiplayer.room && multiplayer.self?.id !== multiplayer.hostId) { showBanner('Host chooses the mode', 'Wait for the room host to start the game', '#ffd23f', 3); return; }
   if (announceMode) multiplayer.setMode('snow');
   if (roulette.active) roulette.stop();
   mode = 'snow'; gameState = 'preview';
@@ -617,6 +623,7 @@ function startSnow(announceMode = true) {
   rig.position.copy(snow.spawn);
   grav.set(0, BASE_G, 0);
   deathTarget = 0; hud.key = '';
+  snow.setBotCount(multiplayerPreference === 'multiplayer' ? 0 : lobby.bots);
   snow.start();
   syncMusic();
 }
@@ -1056,6 +1063,8 @@ const lobby = buildLobby({
     else if (action === 'create-private') multiplayer.create('private', 'Player', 8);
     else if (action === 'join') multiplayer.join(value, 'Player');
     else if (action === 'leave') multiplayer.leave();
+    else if (action === 'solo') { multiplayerPreference = 'solo'; multiplayer.leave(); if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Solo mode selected. Bots are available.'); }
+    else if (action === 'multiplayer') { multiplayerPreference = 'multiplayer'; if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Multiplayer selected. Create or join a room.'); }
   }
 });
 scene.add(lobby.group);
