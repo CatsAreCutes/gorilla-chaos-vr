@@ -86,7 +86,14 @@ function updateRemotePlayers() {
   for (const id of [...remotePlayers.keys()]) if (!multiplayer.players.has(id)) removeRemotePlayer(id);
 }
 multiplayer.on('player-left', msg => removeRemotePlayer(msg.playerId));
-multiplayer.on('joined', () => { showBanner('Room joined', 'You are connected to the lodge', '#3dff7a', 3); });
+multiplayer.on('joined', msg => {
+  showBanner('Room joined', 'You are connected to the lodge', '#3dff7a', 3);
+  const m = msg.room?.mode;
+  if (m === 'chaos') startChaos(false); else if (m === 'snow') startSnow(false); else enterLobby(true, false);
+  if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Connected: ' + msg.room.code);
+});
+multiplayer.on('disconnected', () => { if (lobby.setMultiplayerStatus) lobby.setMultiplayerStatus('Disconnected - reconnecting is available'); });
+multiplayer.on('rooms', msg => { if (lobby.setRooms) lobby.setRooms(msg.rooms || []); });
 multiplayer.on('error', msg => showBanner('Multiplayer', msg.message || 'Something went wrong', '#ff3d7f', 3));
 multiplayer.on('room-updated', msg => {
   const m = msg.room?.mode;
@@ -1042,7 +1049,14 @@ const lobby = buildLobby({
   onGore() { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; },
   onChaos() { startChaos(); },
   onSnow() { startSnow(); },
-  onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
+  onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); },
+  onNetwork(action, value) {
+    if (action === 'refresh') multiplayer.list();
+    else if (action === 'create-public') multiplayer.create('public', 'Player', 8);
+    else if (action === 'create-private') multiplayer.create('private', 'Player', 8);
+    else if (action === 'join') multiplayer.join(value, 'Player');
+    else if (action === 'leave') multiplayer.leave();
+  }
 });
 scene.add(lobby.group);
 const gore = createGore(lobby.group, { half: L.half, tableR: L.tableR, tableTop: L.tableTop, height: L.height });
