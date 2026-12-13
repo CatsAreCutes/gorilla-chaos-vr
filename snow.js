@@ -188,20 +188,20 @@ export function createSnowYard({ ui, botCount = 8 }) {
   const furCols = ['#3b2b24', '#2e2a2a', '#4a3a30', '#26222b', '#5a4636', '#3a3a3a'];
   const botGeo = {
     body: new THREE.SphereGeometry(0.4, 14, 10), head: new THREE.SphereGeometry(0.23, 14, 10), muzzle: new THREE.SphereGeometry(0.13, 10, 8), eye: new THREE.SphereGeometry(0.035, 6, 5),
-    arm: new THREE.CylinderGeometry(0.075, 0.09, 0.85, 8), leg: new THREE.CylinderGeometry(0.1, 0.11, 0.5, 8), hat: new THREE.ConeGeometry(0.22, 0.42, 12), pom: new THREE.SphereGeometry(0.07, 8, 6), band: new THREE.TorusGeometry(0.21, 0.05, 6, 16)
+    arm: new THREE.CylinderGeometry(0.08, 0.1, 0.95, 8), leg: new THREE.CylinderGeometry(0.1, 0.11, 0.5, 8), hat: new THREE.ConeGeometry(0.22, 0.42, 12), pom: new THREE.SphereGeometry(0.07, 8, 6), band: new THREE.TorusGeometry(0.21, 0.05, 6, 16)
   };
   const redM = std({ color: '#d6151f', roughness: 0.7 }), whiteM = std({ color: '#ffffff', roughness: 0.9 }), blackM = new THREE.MeshBasicMaterial({ color: '#000' });
   function makeBot(i) {
     const fur = std({ color: furCols[i % furCols.length], roughness: 0.95 }), skin = std({ color: '#8a7060', roughness: 0.9 });
-    const g = new THREE.Group(), body = mesh(botGeo.body, fur, 0, 0.78, 0, g); body.scale.set(1.05, 1.25, 0.9);
-    const head = mesh(botGeo.head, fur, 0, 1.45, 0.06, g);
-    mesh(botGeo.muzzle, skin, 0, 1.4, 0.24, g); mesh(botGeo.eye, blackM, -0.08, 1.5, 0.25, g); mesh(botGeo.eye, blackM, 0.08, 1.5, 0.25, g);
-    const hat = mesh(botGeo.hat, redM, 0, 1.78, 0.02, g); hat.rotation.x = -0.25;
-    mesh(botGeo.band, whiteM, 0, 1.62, 0.05, g).rotation.x = Math.PI / 2; mesh(botGeo.pom, whiteM, 0, 1.97, -0.07, g);
-    const arms = [-1, 1].map(s => { const a = new THREE.Group(); a.position.set(s * 0.47, 1.08, 0); mesh(botGeo.arm, fur, 0, -0.38, 0, a); g.add(a); return a; });
-    const legs = [-1, 1].map(s => { const l = new THREE.Group(); l.position.set(s * 0.2, 0.42, 0); mesh(botGeo.leg, fur, 0, -0.2, 0, l); g.add(l); return l; });
+    /* no legs: a big gorilla torso that moves on its long swinging arms */
+    const g = new THREE.Group(), body = mesh(botGeo.body, fur, 0, 0.7, 0, g); body.scale.set(1.15, 1.2, 0.95);
+    const head = mesh(botGeo.head, fur, 0, 1.3, 0.1, g);
+    mesh(botGeo.muzzle, skin, 0, 1.25, 0.28, g); mesh(botGeo.eye, blackM, -0.08, 1.35, 0.29, g); mesh(botGeo.eye, blackM, 0.08, 1.35, 0.29, g);
+    const hat = mesh(botGeo.hat, redM, 0, 1.63, 0.06, g); hat.rotation.x = -0.25;
+    mesh(botGeo.band, whiteM, 0, 1.47, 0.09, g).rotation.x = Math.PI / 2; mesh(botGeo.pom, whiteM, 0, 1.82, -0.03, g);
+    const arms = [-1, 1].map(s => { const a = new THREE.Group(); a.position.set(s * 0.52, 0.98, 0); mesh(botGeo.arm, fur, 0, -0.42, 0, a); g.add(a); return a; });
     group.add(g);
-    return { g, arms, legs, head, x: 0, z: 0, tx: 0, tz: 0, hp: 3, down: 0, throwT: 0, kvx: 0, kvz: 0, flash: 0, ph: Math.random() * 6, windup: 0, retarget: 0 };
+    return { g, arms, angry: false, head, x: 0, z: 0, tx: 0, tz: 0, hp: 3, down: 0, throwT: 0, kvx: 0, kvz: 0, flash: 0, ph: Math.random() * 6, windup: 0, retarget: 0 };
   }
   const bots = Array.from({ length: botCount }, (_, i) => makeBot(i));
   function placeBot(b) {
@@ -210,7 +210,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
       b.x = Math.cos(a) * r; b.z = Math.sin(a) * r;
       if (Math.hypot(b.x - spawn.x, b.z - spawn.z) > 7) break;
     }
-    b.tx = b.x; b.tz = b.z; b.hp = 3; b.down = 0; b.flash = 0; b.kvx = b.kvz = 0; b.throwT = 1.5 + Math.random() * 3; b.g.rotation.z = 0;
+    b.tx = b.x; b.tz = b.z; b.hp = 3; b.angry = false; b.down = 0; b.flash = 0; b.kvx = b.kvz = 0; b.throwT = 1.5 + Math.random() * 3; b.g.rotation.z = 0;
   }
 
   /* ---------- bot snowballs ---------- */
@@ -218,11 +218,11 @@ export function createSnowYard({ ui, botCount = 8 }) {
   const shots = Array.from({ length: MAXSHOT }, () => { const m = new THREE.Mesh(shotGeo, shotMat); m.scale.setScalar(0.12); m.visible = false; group.add(m); return { m, alive: false, v: new THREE.Vector3() }; });
   function botThrow(b, head) {
     const s = shots.find(x => !x.alive); if (!s) return;
-    s.alive = true; s.m.visible = true; s.m.position.set(b.x, 1.35, b.z);
+    s.alive = true; s.m.visible = true; s.m.position.set(b.x, 1.2, b.z);
     const dx = head.x - b.x, dz = head.z - b.z, d = Math.hypot(dx, dz), sp = 11 + Math.min(4, d * 0.15), T = d / sp;
     const err = 0.2 + d * 0.035;
     s.v.set(dx / T + (Math.random() - 0.5) * err * 2.2, 0, dz / T + (Math.random() - 0.5) * err * 2.2);
-    s.v.y = (head.y - 0.3 - 1.35 + 0.5 * -G * T * T) / T + (Math.random() - 0.5) * err;
+    s.v.y = (head.y - 0.3 - 1.2 + 0.5 * -G * T * T) / T + (Math.random() - 0.5) * err;
     b.windup = 0.35;
   }
 
@@ -247,7 +247,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     for (const h of hs) { h.held = false; h.ball = null; h.has = false; }
     bots.forEach(placeBot);
     for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 0.7, 0.1, spawn.z - 1.4 - i * 0.3), 0.1);
-    ui.banner('Snow yard', 'Squeeze near the ground to scoop snow, release to throw. Push balls to grow them', '#7fd6ff', 6);
+    ui.banner('Snow yard', 'Swing your arms to walk. Squeeze near the ground to scoop snow. The bots only fight back if you hit them', '#7fd6ff', 6);
   };
   API.stop = () => {
     API.active = false; group.visible = false;
@@ -313,7 +313,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
         for (const bot of bots) {
           if (bot.hp <= 0) continue;
           if (b.pos.y < 1.8 && Math.hypot(b.pos.x - bot.x, b.pos.z - bot.z) < 0.42 + b.r) {
-            bot.hp--; bot.flash = 0.3; bot.kvx = b.vel.x * 0.3; bot.kvz = b.vel.z * 0.3;
+            bot.hp--; bot.flash = 0.3; if (bot.hp > 0 && !bot.angry) { bot.angry = true; bot.throwT = 0.8 + Math.random(); ui.banner('Oh no', 'That gorilla is throwing back', '#ff7a3d', 1.4); } bot.kvx = b.vel.x * 0.3; bot.kvz = b.vel.z * 0.3;
             splat(b.pos, 10, 4); audio.thud(); hit = true;
             ui.haptic(0, 0.25, 40); ui.haptic(1, 0.25, 40);
             if (bot.hp <= 0) { bot.down = 4; API.ko++; audio.bell(); }
@@ -381,18 +381,18 @@ export function createSnowYard({ ui, botCount = 8 }) {
         if (Math.hypot(b.tx - head.x, b.tz - head.z) < 5) { b.tx = b.x - dxp; b.tz = b.z - dzp; }
       }
       const mx = b.tx - b.x, mz = b.tz - b.z, md = Math.hypot(mx, mz) || 1;
-      let sp = 2.1; if (dp < 4) sp = 3;
+      const sp = 1.7;
       b.x += mx / md * sp * dt + b.kvx * dt; b.z += mz / md * sp * dt + b.kvz * dt;
       b.kvx *= Math.exp(-6 * dt); b.kvz *= Math.exp(-6 * dt);
       _p.set(b.x, 0, b.z); API.bound(_p, 0.6); b.x = _p.x; b.z = _p.z;
       b.ph += dt * sp * 3.2;
-      b.g.position.set(b.x, Math.abs(Math.sin(b.ph)) * 0.05, b.z);
+      b.g.position.set(b.x, Math.abs(Math.sin(b.ph)) * 0.07, b.z);
       b.g.rotation.y = Math.atan2(dxp, dzp);
-      b.legs[0].rotation.x = Math.sin(b.ph) * 0.6; b.legs[1].rotation.x = -Math.sin(b.ph) * 0.6;
-      const wu = b.windup > 0 ? -2.2 * (b.windup / 0.35) : 0;
-      b.arms[0].rotation.x = Math.sin(b.ph) * 0.5; b.arms[1].rotation.x = wu || -Math.sin(b.ph) * 0.5;
+      const sw = Math.sin(b.ph) * 0.9, wu = b.windup > 0 ? -2.4 * (b.windup / 0.35) : 0;   // arms swing as it knuckle-walks
+      b.arms[0].rotation.x = sw; b.arms[1].rotation.x = wu || -sw;
+      b.g.rotation.x = Math.sin(b.ph) * 0.04;
       b.throwT -= dt;
-      if (b.throwT <= 0 && dp < 22) { botThrow(b, head); b.throwT = 1.8 + Math.random() * 2.4; }
+      if (b.angry && b.throwT <= 0 && dp < 22) { botThrow(b, head); b.throwT = 1.8 + Math.random() * 2.4; }
       b.g.scale.setScalar(1);
       b.g.traverse(o => { if (o.isMesh && o.material && o.material.emissive) o.material.emissive.setScalar(b.flash > 0 ? 0.6 : 0); });
     });

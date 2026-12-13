@@ -250,7 +250,7 @@ const hands = [0, 1].map(i => {
   const h = {
     grip, ctrl, hand, ball,
     local: new THREE.Vector3(), prev: new THREE.Vector3(), world: new THREE.Vector3(),
-    has: false, tracked: false, touching: false, src: null
+    has: false, tracked: false, touching: false, src: null, swPrev: new THREE.Vector3(), swHas: false
   };
   const connect = e => { h.src = e.data; h.has = false; };
   const disconnect = () => { h.src = null; h.has = false; };
@@ -683,6 +683,8 @@ function absorb(nrm) {
   if (rule.bouncy) vel.clampLength(0, MAX_SPEED * 2);
 }
 
+let swingSpeed = 0;
+const _swp = new THREE.Vector3();
 const _tp = [], _hd3 = new THREE.Vector3(), _rt3 = new THREE.Vector3();
 function stepVR(dt) {
   const s = rig.scale.x;
@@ -704,6 +706,22 @@ function stepVR(dt) {
       camera.getWorldDirection(_hd3); _hd3.y = 0; if (_hd3.lengthSq() < 1e-4) _hd3.set(0, 0, -1); _hd3.normalize();
       _rt3.set(-_hd3.z, 0, _hd3.x);
       rig.position.addScaledVector(_hd3, -fy * 2.6 * dt).addScaledVector(_rt3, fx * 2.6 * dt);
+    }
+    /* arm swinging: swing your free arms to walk the way you are facing */
+    let sw = 0, nsw = 0;
+    for (let i = 0; i < 2; i++) {
+      const h = hands[i];
+      if (!handLocal(h, _swp)) { h.swHas = false; continue; }
+      if (h.swHas && gripDown[i] === 0) { sw += _swp.distanceTo(h.swPrev) / dt; nsw++; }
+      h.swPrev.copy(_swp); h.swHas = true;
+    }
+    if (nsw) {
+      const sp = THREE.MathUtils.clamp(sw / nsw * 0.9 - 0.35, 0, 3.4);
+      swingSpeed += (sp - swingSpeed) * (1 - Math.exp(-6 * dt));
+    } else swingSpeed *= Math.exp(-6 * dt);
+    if (swingSpeed > 0.05) {
+      camera.getWorldDirection(_hd3); _hd3.y = 0; if (_hd3.lengthSq() < 1e-4) _hd3.set(0, 0, -1); _hd3.normalize();
+      rig.position.addScaledVector(_hd3, swingSpeed * dt);
     }
     rig.position.y = 0.02;
     snow.bound(rig.position, 0.6);

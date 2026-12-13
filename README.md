@@ -97,9 +97,9 @@ The revolver is a procedural, realistic double-action model (no external assets)
 
 Touch **SNOW YARD** on the lodge panel. Controllers are needed.
 
-- Left stick walks, right stick turns.
+- Swing your arms to walk the way you face (the left stick also walks, the right stick turns). Arms holding a snowball do not count.
 - Squeeze a grip (or the trigger) with your hand near the ground to scoop a snowball. Swing your arm and let go to throw it.
 - Push a snowball along the ground with your hands or body and it picks up snow and grows. Balls up to a medium size can be picked up.
 - Stack a big ball, a medium ball and a small ball to make a snowman with a hat, nose, eyes and scarf. A fast snowball knocks a snowman apart.
-- Eight gorilla bots in Santa hats wander the yard and throw snowballs at you. Three hits knock a bot out for a few seconds. The HUD counts your KOs, the hits you took and your snowmen.
+- Eight legless gorilla bots in Santa hats knuckle-walk around the yard on swinging arms. They leave you alone until you hit one, then that bot throws snowballs back. Three hits knock a bot out for a few seconds. The HUD counts your KOs, the hits you took and your snowmen.
 - Walk into the green LODGE door to go back.
