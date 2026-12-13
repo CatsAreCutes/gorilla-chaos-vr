@@ -72,7 +72,7 @@ function handle(ws, msg) {
   if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
   const p = ws.player;
   if (msg.type === 'list') {
-    send(ws, 'rooms', { rooms:[...rooms.values()].filter(r=>r.visibility==='public').map(roomSummary) });
+    send(ws, 'rooms', { rooms:[...rooms.values()].filter(r=>r.visibility==='public' && r.players.size < r.capacity).map(roomSummary) });
     return;
   }
   if (msg.type === 'create') {
