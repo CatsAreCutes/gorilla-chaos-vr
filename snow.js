@@ -1,6 +1,6 @@
 /* Snow yard: an outdoor Christmas snowball fight.
-   Squeeze a grip to scoop snow (hand low) or pick up a small ball, release it to throw.
-   Push balls along the ground with your hands and body and they grow. Stack three for a snowman.
+   Grip to scoop snow or pick up any snowball, including the biggest ones. Release to throw.
+   Roll snowballs to grow them, then stack big, medium and small for a decorated snowman.
    Gorilla bots in Santa hats throw snowballs back. */
 import * as THREE from 'three';
 import { audio } from './audio.js';
@@ -141,6 +141,12 @@ export function createSnowYard({ ui, botCount = 8 }) {
     d.position.copy(head.pos); d.scale.setScalar(head.r); d.rotation.y = Math.atan2(px - head.pos.x, pz - head.pos.z);
     const nose = mesh(decoGeo.nose, decoMats.carrot, 0, -0.02, 1.4, d); nose.rotation.x = Math.PI / 2;
     mesh(decoGeo.eye, decoMats.coal, -0.33, 0.28, 0.9, d); mesh(decoGeo.eye, decoMats.coal, 0.33, 0.28, 0.9, d);
+    // Five little coal pieces make a curved smile under the carrot nose.
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 0.14, y = -0.13 - (1 - Math.abs(i) / 2) * 0.08;
+      const smile = mesh(decoGeo.button, decoMats.coal, x, y, 0.92, d);
+      smile.scale.setScalar(0.72);
+    }
     mesh(decoGeo.brim, decoMats.hat, 0, 0.82, 0, d); mesh(decoGeo.top, decoMats.hat, 0, 1.3, 0, d);
     const sc = mesh(decoGeo.scarf, decoMats.scarf, 0, -0.82, 0, d); sc.rotation.x = Math.PI / 2;
     const k = mid.r / head.r, dy = (mid.pos.y - head.pos.y) / head.r;
@@ -246,8 +252,9 @@ export function createSnowYard({ ui, botCount = 8 }) {
     for (const s of shots) { s.alive = false; s.m.visible = false; }
     for (const h of hs) { h.held = false; h.ball = null; h.has = false; }
     bots.forEach(placeBot);
-    for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 0.7, 0.1, spawn.z - 1.4 - i * 0.3), 0.1);
-    ui.banner('Snow yard', 'Stay in place and move your hands freely. Touch the snow to scoop it. The bots only fight back if you hit them', '#7fd6ff', 6);
+    const starterSizes = [0.38, 0.27, 0.17]; // big base, medium middle, small head
+    for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 1.05, starterSizes[i], spawn.z - 1.5), starterSizes[i]);
+    ui.banner('Snow yard', 'Grip to pick up any snowball. Stack big, medium and small, then admire your coal smile!', '#7fd6ff', 6);
   };
   API.stop = () => {
     API.active = false; group.visible = false;
@@ -349,7 +356,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
       h.v.lerp(nv, 1 - Math.exp(-18 * dt));
       if (s.held && !h.held) {                       // grip pressed
         let near = null, nd = 1e9;
-        for (const b of balls) if (b.alive && b.held < 0) { const d = b.pos.distanceTo(h.pos) - b.r; if (d < 0.22 && d < nd) { near = b; nd = d; } }
+        for (const b of balls) if (b.alive && b.held < 0) { const d = b.pos.distanceTo(h.pos) - b.r; const reach = Math.max(0.32, Math.min(0.62, b.r * 0.75)); if (d < reach && d < nd) { near = b; nd = d; } }
         if (near) { if (near.under || near.over) collapse(near); near.held = i; near.thrown = false; h.ball = near; audio.cock(); ui.haptic(i, 0.3, 40); }
         else if (h.pos.y < 0.3) { const b = newBall(h.pos, 0.09); b.held = i; h.ball = b; audio.cock(); ui.haptic(i, 0.5, 60); splat(h.pos, 4, 1.2, 0.02); }
       } else if (!s.held && h.held && h.ball) {      // grip released: throw
