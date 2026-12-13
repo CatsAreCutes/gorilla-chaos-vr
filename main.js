@@ -4,6 +4,7 @@ import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { buildLobby, L } from './lobby.js';
 import { createGore } from './gore.js';
 import { createRoulette } from './roulette.js';
+import { music } from './music.js';
 
 /* ------------------------------------------------------------------
    Gorilla Chaos VR
@@ -537,6 +538,7 @@ function enterLobby(quiet) {
   respawn(false);
   deathTarget = 0; hudLeft = 'Lobby'; hudRight = ''; hud.key = '';
   lobby.setRouletteActive(false);
+  syncMusic();
   if (!quiet) showBanner('Christmas lodge', 'Touch the portal for chaos, or the menu panel for roulette', '#ff3d3d', 5);
 }
 function startChaos() {
@@ -544,6 +546,7 @@ function startChaos() {
   mode = 'chaos';
   arena.visible = true; lobby.group.visible = false; solids = arenaSolids;
   deathTarget = 0;
+  syncMusic();
   startGame();
 }
 function startRoulette() {
@@ -551,6 +554,7 @@ function startRoulette() {
   gore.enabled = lobby.gore;
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
   roulette.start(lobby.bots);
+  syncMusic();
   rig.position.set(0, 0.02, lobby.seatR + 0.15);     // behind your chair, looking at the table
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0;
   hud.key = '';
@@ -936,13 +940,20 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+/* ---------- Christmas music: lobby and roulette, off in the chaos arena ---------- */
+let musicWanted = true;
+function syncMusic() {
+  if (musicWanted && mode !== 'chaos' && renderer.xr.isPresenting) { music.setVolume(mode === 'roulette' ? 0.3 : 0.5); music.start(); }
+  else music.stop();
+}
 /* ---------- lobby, gore, roulette ---------- */
 const envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const lobby = buildLobby({
   onRoulette() { if (roulette.active) enterLobby(true); else startRoulette(); },
   onBots(d) { if (!roulette.active) lobby.setBots(lobby.bots + d); },
   onGore() { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; },
-  onChaos() { startChaos(); }
+  onChaos() { startChaos(); },
+  onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
 });
 scene.add(lobby.group);
 const gore = createGore(lobby.group, { half: L.half, tableR: L.tableR, tableTop: L.tableTop, height: L.height });

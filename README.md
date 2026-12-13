@@ -90,3 +90,5 @@ You now start in a Christmas lodge (tree, fireplace, garland, snow). It has two 
 Roulette rules: the revolver goes around the table. Each pull is a 50/50 coin flip. Whoever holds it aims at a random living bot or player. On your turn, reach for the glowing revolver with a controller, squeeze the grip to pick it up, aim at anyone (or your own head) and pull the trigger. Last one alive wins. Trigger after the end returns to the lodge.
 
 The revolver is a procedural, realistic double-action model (no external assets). Tested headless only (20 bots play to a winner); I could not test on a real headset.
+
+**Christmas music**: Jingle Bells, We Wish You a Merry Christmas and Deck the Halls (all public domain) play on a synthesized music box in the lodge, quieter during roulette, and off in the chaos arena. Touch MUSIC on the panel to turn it off or on.

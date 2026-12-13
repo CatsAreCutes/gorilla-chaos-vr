@@ -34,6 +34,7 @@ function tone(c, t, f0, f1, dur, vol, type) {
   o.start(t); o.stop(t + dur + 0.02);
 }
 
+export const audioCtx = ctx;
 export const audio = {
   muted: false,
   /* revolver shot: sharp crack, low thump, and a room tail */
