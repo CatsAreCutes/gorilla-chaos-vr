@@ -690,23 +690,16 @@ function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
 
-  if (mode === 'snow') {                // walk with the left stick, turn with the right
-    let tx = 0, wx = 0, wy = 0;
+  if (mode === 'snow') {                // walk by swinging your arms; the right stick only turns
+    let tx = 0;
     for (const h of hands) {
       const gp = h.src && h.src.gamepad; if (!gp || !gp.axes) continue;
-      const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0], ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1];
-      if (h.src.handedness === 'right') tx = ax; else { wx = ax; wy = ay; }
+      if (h.src.handedness === 'right') tx = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
     }
     const dz = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
     const want = -dz(tx) * TURN_SPEED;
     turnVel += (want - turnVel) * (1 - Math.exp(-9 * dt));
     if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
-    const fx = dz(wx), fy = dz(wy);
-    if (fx || fy) {
-      camera.getWorldDirection(_hd3); _hd3.y = 0; if (_hd3.lengthSq() < 1e-4) _hd3.set(0, 0, -1); _hd3.normalize();
-      _rt3.set(-_hd3.z, 0, _hd3.x);
-      rig.position.addScaledVector(_hd3, -fy * 2.6 * dt).addScaledVector(_rt3, fx * 2.6 * dt);
-    }
     /* arm swinging: swing your free arms to walk the way you are facing */
     let sw = 0, nsw = 0;
     for (let i = 0; i < 2; i++) {
