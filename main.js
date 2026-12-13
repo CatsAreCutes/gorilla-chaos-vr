@@ -998,45 +998,11 @@ function syncMusic() {
   if (musicWanted && mode !== 'chaos' && renderer.xr.isPresenting) { music.setVolume(mode === 'roulette' ? 0.3 : mode === 'snow' ? 0.35 : 0.5); music.start(); }
   else music.stop();
 }
-/* ---------- your own gorilla body, standing on the ground in the snow yard ---------- */
-const fur = new THREE.MeshStandardMaterial({ color: '#4a382e', roughness: 0.95 });
-const bodyG = new THREE.Group(); bodyG.visible = false; scene.add(bodyG);
-const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fur); bodyG.add(torso);
-const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#6b5546', roughness: 1 })); bodyG.add(chestPatch);
-const armGeo = new THREE.CylinderGeometry(0.06, 0.08, 1, 8);
-const armMesh = [0, 1].map(() => { const m = new THREE.Mesh(armGeo, fur); bodyG.add(m); return m; });
-const _by = new THREE.Vector3(), _bf = new THREE.Vector3(), _br = new THREE.Vector3(), _bs = new THREE.Vector3(), _bd = new THREE.Vector3(), _bq = new THREE.Quaternion();
-function updateBody(on) {
-  bodyG.visible = on;
-  if (!on) return;
-  toWorld(camera.position, _by);
-  camera.getWorldDirection(_bf); _bf.y = 0; if (_bf.lengthSq() < 1e-4) _bf.set(0, 0, -1); _bf.normalize();
-  _br.set(-_bf.z, 0, _bf.x);
-  const gy = rig.position.y;
-  /* In the Snow Yard the gorilla lies belly-down, with its underside against the snow. */
-  const bellyY = Math.max(0.18, gy + 0.16);
-  const bx = _by.x - _bf.x * 0.3, bz = _by.z - _bf.z * 0.3;
-  torso.position.set(bx, bellyY, bz);
-  torso.scale.set(0.32, 0.18, 0.58);
-  torso.rotation.y = Math.atan2(_bf.x, _bf.z);
-  chestPatch.position.set(bx, bellyY + 0.15, bz);
-  chestPatch.scale.set(0.25, 0.025, 0.42);
-  chestPatch.rotation.y = torso.rotation.y;
-  hands.forEach((h, i) => {
-    const arm = armMesh[i];
-    if (!h.tracked) { arm.visible = false; return; }
-    arm.visible = true;
-    const side = i === 0 ? -1 : 1;
-    _bs.set(
-      bx + _br.x * 0.23 * side + _bf.x * 0.2,
-      bellyY + 0.07,
-      bz + _br.z * 0.23 * side + _bf.z * 0.2
-    );
-    _bd.copy(h.world).sub(_bs);
-    const len = _bd.length(); if (len < 1e-4) return;
-    arm.position.copy(_bs).addScaledVector(_bd, 0.5); arm.scale.set(1, len, 1);
-    arm.quaternion.copy(_bq.setFromUnitVectors(Y_AXIS, _bd.multiplyScalar(1 / len)));
-  });
+/* ---------- Snow Yard player visuals: hands only ---------- */
+/* The tracked hand spheres are rendered by the hand system above.
+   Do not draw a torso, chest, arms, legs, or feet in the Snow Yard. */
+function updateBody() {
+  // Intentionally empty: movement is driven by the tracked hands.
 }
 
 /* ---------- lobby, gore, roulette ---------- */
