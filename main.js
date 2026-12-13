@@ -810,6 +810,7 @@ function absorb(nrm) {
 let swingSpeed = 0;
 const _swp = new THREE.Vector3();
 const _tp = [], _hd3 = new THREE.Vector3(), _rt3 = new THREE.Vector3();
+const _computerTouchPoints = [];
 function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
@@ -907,10 +908,13 @@ function stepVR(dt) {
 
   for (const h of hands) if (h.tracked) toWorld(h.local, h.world);
   if (mode === 'lobby') {
-    _tp.length = 0;
-    for (const h of hands) if (h.tracked) _tp.push(h.touchWorld || h.world);
+    _tp.length = 0; _computerTouchPoints.length = 0;
+    for (const h of hands) if (h.tracked) {
+      _tp.push(h.world);
+      _computerTouchPoints.push(h.touchWorld || h.world);
+    }
     toWorld(camera.position, _head); _tp.push(_head);
-    lobby.touch(_tp, dt);
+    lobby.touch(_tp, dt, _computerTouchPoints);
   }
   if (gameState === 'play') {
     /* lava: any hand, the head or the chest low enough */
