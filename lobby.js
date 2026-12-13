@@ -327,7 +327,7 @@ export function buildLobby(handlers) {
       c.fillText('Players can join while a game is running', 34, 310);
       c.fillText('if there is an open seat.', 34, 342);
     }
-    const labels = [['ROOMS',30,160, '#276b45'],['SETTINGS',190,160,'#31547a'],['REFRESH',610,160,'#31547a'],['CREATE PUBLIC',30,430,'#276b45'],['CREATE PRIVATE',250,430,'#31547a'],['JOIN',520,430,'#276b45'],['LEAVE',650,430,'#7a3040']];
+    const labels = [['ROOMS',30,160, '#276b45'],['SETTINGS',190,160,'#31547a'],['REFRESH',520,160,'#31547a'],['CREATE PUBLIC',30,430,'#276b45'],['CREATE PRIVATE',297,430,'#31547a'],['JOIN',592,430,'#276b45'],['LEAVE',330,485,'#7a3040']];
     for (const [label,x,y,col] of labels) { c.fillStyle=col; c.fillRect(x,y-26,label==='CREATE PUBLIC'||label==='CREATE PRIVATE'?205:140,34); c.fillStyle='#ffffff'; c.font='bold 16px Arial'; c.fillText(label,x+8,y-3); }
     c.fillStyle = '#ffe36e'; c.font = '18px Arial'; c.fillText(computerStatus.slice(0,76), 30, 478);
     screenTex.needsUpdate = true;
@@ -346,9 +346,9 @@ export function buildLobby(handlers) {
     keyMeshes.push({x,z,ch});
   }));
   const screenButtons = [
-    {x:-1.15,y:0.65,w:0.7,h:0.25,action:'rooms'},
-    {x:-0.35,y:0.65,w:0.9,h:0.25,action:'settings'},
-    {x:0.65,y:0.65,w:0.85,h:0.25,action:'refresh'},
+    {x:-1.15,y:0.33,w:0.7,h:0.25,action:'rooms'},
+    {x:-0.35,y:0.33,w:0.9,h:0.25,action:'settings'},
+    {x:0.65,y:0.33,w:0.85,h:0.25,action:'refresh'},
     {x:-1.0,y:-0.63,w:0.9,h:0.25,action:'public'},
     {x:0,y:-0.63,w:0.9,h:0.25,action:'private'},
     {x:1.0,y:-0.63,w:0.9,h:0.25,action:'join'},
