@@ -854,10 +854,11 @@ function readSledControls() {
     const gp = h.src && h.src.gamepad;
     if (!gp) continue;
     const axes = gp.axes || [];
-    // Quest controllers can expose the thumbstick on axes 0/1 or 2/3.
-    // Read both layouts and use the axis being moved most.
-    const xOptions = axes.length >= 4 ? [axes[2], axes[0]] : [axes[0]];
-    const yOptions = axes.length >= 4 ? [axes[3], axes[1]] : [axes[1]];
+    // The WebXR xr-standard layout reserves axes 2/3 for the thumbstick;
+    // axes 0/1 are the touchpad, so don't accidentally steer with that.
+    const standardXR = gp.mapping === 'xr-standard';
+    const xOptions = standardXR ? [axes[2]] : (axes.length >= 4 ? [axes[2], axes[0]] : [axes[0]]);
+    const yOptions = standardXR ? [axes[3]] : (axes.length >= 4 ? [axes[3], axes[1]] : [axes[1]]);
     for (const value of xOptions) {
       const n = Number.isFinite(value) ? value : 0;
       if (Math.abs(n) > Math.abs(rawX)) rawX = n;
