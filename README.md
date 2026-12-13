@@ -131,3 +131,7 @@ The multiplayer backend must run as a **Node Web Service**, not as a Static Site
 The included `render.yaml` can also be used as a Blueprint. The room list and room state currently live in server memory, so rooms reset when the service restarts or redeploys.
 
 **Implementation status (December 2026):** the game now has a physical lodge computer for public/private room creation and joining, a room browser and code keyboard, a WebSocket client, remote player avatars with hand-position updates, host-controlled Chaos/Snow mode switching, automatic reconnect attempts, and solo/multiplayer selection. Multiplayer Snow Yard disables bots; solo Snow Yard keeps the selected bot count. The Render server still keeps rooms in memory, so a restart clears them. Gameplay-object synchronization (including shared snowballs, snowmen, scores, and round state) and multi-client/Quest testing are still outstanding. A safe non-weapon chance minigame would need to replace the old table mode before that can be included in multiplayer.
+
+## Wrist menu
+
+Press **X or Y on the left controller** to open a small menu next to your left hand, from any map. Poke its buttons with your right hand: start or stop roulette, bots - and +, gore, music, snow yard, chaos, back to the lodge, or close. Press X or Y again to close it.

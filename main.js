@@ -5,6 +5,7 @@ import { buildLobby, L } from './lobby.js';
 import { createGore } from './gore.js';
 import { createRoulette } from './roulette.js';
 import { music } from './music.js';
+import { audio } from './audio.js';
 import { createSky } from './sky.js';
 import { createSnowYard, S as SNOW } from './snow.js';
 import { Multiplayer } from './multiplayer.js';
@@ -1105,6 +1106,7 @@ function tick(dt, presenting) {
   }
   updateRemotePlayers();
   updateBody(presenting && mode === 'snow');
+  updateMenu(dt, presenting);
   updateCocos(dt, presenting);
   if (mode !== 'chaos') {
     tableSpot.intensity += ((mode === 'roulette' ? 90 : 0) - tableSpot.intensity) * (1 - Math.exp(-3 * dt));
@@ -1211,4 +1213,85 @@ const roulette = createRoulette({
     exit() { enterLobby(); }
   }
 });
+/* ---------- small wrist menu: press X or Y on the left controller, poke buttons with the right hand ---------- */
+const _mn = new THREE.Vector3(), _mh = new THREE.Vector3();
+const menu = (() => {
+  const W = 0.24, Hh = 0.30, cv = document.createElement('canvas'); cv.width = 480; cv.height = 600;
+  const x = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
+  mesh.renderOrder = 997; mesh.visible = false; scene.add(mesh);
+  const items = [
+    { id: 'roulette', col: 0, row: 0, span: 2 }, { id: 'bm', col: 0, row: 1 }, { id: 'bp', col: 1, row: 1 },
+    { id: 'gore', col: 0, row: 2 }, { id: 'music', col: 1, row: 2 },
+    { id: 'snow', col: 0, row: 3 }, { id: 'chaos', col: 1, row: 3 }, { id: 'lodge', col: 0, row: 4 }, { id: 'close', col: 1, row: 4 }
+  ];
+  const rect = it => ({ x: 20 + it.col * 230, y: 90 + it.row * 100, w: it.span ? 440 : 210, h: 86 });
+  const label = id => ({
+    roulette: roulette.active ? 'STOP ROULETTE' : 'START ROULETTE', bm: 'BOTS -', bp: 'BOTS +',
+    gore: 'GORE: ' + (lobby.gore ? 'ON' : 'OFF'), music: 'MUSIC: ' + (musicWanted ? 'ON' : 'OFF'),
+    snow: 'SNOW YARD', chaos: 'CHAOS', lodge: 'LODGE', close: 'CLOSE'
+  }[id]);
+  const colors = { roulette: '#b3121f', bm: '#1d4f9a', bp: '#1d4f9a', gore: '#6b1a2c', music: '#1f6b3a', snow: '#1d6fa5', chaos: '#8a2fb0', lodge: '#7a5a1c', close: '#444444' };
+  const rr = (px, py, w, h, r) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); };
+  const api = { mesh, open: false, cool: 0, flash: null, flashT: 0 };
+  api.draw = () => {
+    x.clearRect(0, 0, 480, 600);
+    x.fillStyle = 'rgba(25,16,14,.94)'; rr(0, 0, 480, 600, 34); x.fill();
+    x.strokeStyle = '#ffd23f'; x.lineWidth = 6; x.stroke();
+    x.fillStyle = '#ffd23f'; x.font = '900 36px "Arial Black",Impact,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(lobby.bots + ' BOTS', 240, 46);
+    for (const it of items) {
+      const r = rect(it);
+      x.fillStyle = api.flash === it.id ? '#ffffff' : colors[it.id]; rr(r.x, r.y, r.w, r.h, 16); x.fill();
+      x.fillStyle = api.flash === it.id ? '#000' : '#fff'; x.font = '900 30px "Arial Black",Impact,sans-serif'; x.fillText(label(it.id), r.x + r.w / 2, r.y + r.h / 2 + 2, r.w - 16);
+    }
+    tex.needsUpdate = true;
+  };
+  api.press = id => {
+    audio.cock();
+    const toLodge = fn => { if (mode !== 'lobby' || roulette.active) enterLobby(true, false); fn(); };
+    if (id === 'roulette') { if (roulette.active) enterLobby(true, false); else toLodge(startRoulette); }
+    else if (id === 'bm' || id === 'bp') { if (!roulette.active) lobby.setBots(lobby.bots + (id === 'bp' ? 1 : -1)); }
+    else if (id === 'gore') { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; }
+    else if (id === 'music') { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
+    else if (id === 'snow') startSnow();
+    else if (id === 'chaos') startChaos();
+    else if (id === 'lodge') enterLobby(false, false);
+    else if (id === 'close') api.open = false;
+    api.flash = id; api.flashT = 0.15; api.draw();
+  };
+  api.hit = p => {
+    mesh.updateMatrixWorld(true);
+    _mn.copy(p); mesh.worldToLocal(_mn);
+    if (Math.abs(_mn.z) > 0.05) return null;
+    const px = (_mn.x / W + 0.5) * 480, py = (0.5 - _mn.y / Hh) * 600;
+    for (const it of items) { const r = rect(it); if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return it.id; }
+    return null;
+  };
+  api.draw();
+  return api;
+})();
+let menuPrev = false;
+function updateMenu(dt, presenting) {
+  const left = hands.find(h => h.src && h.src.handedness === 'left'), right = hands.find(h => h.src && h.src.handedness === 'right');
+  const gp = left && left.src.gamepad;
+  const down = !!(gp && gp.buttons && ((gp.buttons[4] && gp.buttons[4].pressed) || (gp.buttons[5] && gp.buttons[5].pressed)));
+  if (down && !menuPrev && presenting) { menu.open = !menu.open; menu.draw(); audio.cock(); }
+  menuPrev = down;
+  if (!presenting) menu.open = false;
+  menu.mesh.visible = menu.open && !!left && left.tracked;
+  if (!menu.mesh.visible) return;
+  menu.cool = Math.max(0, menu.cool - dt);
+  if (menu.flashT > 0) { menu.flashT -= dt; if (menu.flashT <= 0) { menu.flash = null; menu.draw(); } }
+  toWorld(left.grip.position, _mh);
+  toWorld(camera.position, _mn);
+  menu.mesh.position.copy(_mh); menu.mesh.position.y += 0.2 * rig.scale.x;
+  menu.mesh.lookAt(_mn);
+  menu.mesh.scale.setScalar(rig.scale.x);
+  if (right && right.tracked && menu.cool <= 0) {
+    const id = menu.hit(right.touchWorld || right.world);
+    if (id) { menu.cool = 0.45; menu.press(id); }
+  }
+}
+
 enterLobby(true);
