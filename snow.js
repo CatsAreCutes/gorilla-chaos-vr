@@ -209,7 +209,9 @@ export function createSnowYard({ ui, botCount = 8 }) {
     group.add(g);
     return { g, arms, angry: false, head, x: 0, z: 0, tx: 0, tz: 0, hp: 3, down: 0, throwT: 0, kvx: 0, kvz: 0, flash: 0, ph: Math.random() * 6, windup: 0, retarget: 0 };
   }
-  const bots = Array.from({ length: botCount }, (_, i) => makeBot(i));
+  const bots = Array.from({ length: Math.max(0, Math.min(20, botCount)) }, (_, i) => makeBot(i));
+  let activeBotCount = bots.length;
+  API.setBotCount = count => { activeBotCount = Math.max(0, Math.min(bots.length, Math.floor(Number(count) || 0))); bots.forEach((b,i) => { b.g.visible = i < activeBotCount; if (i < activeBotCount) placeBot(b); else b.hp = 0; }); };
   function placeBot(b) {
     for (let k = 0; k < 30; k++) {
       const a = Math.random() * Math.PI * 2, r = 6 + Math.random() * 7;
@@ -251,7 +253,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     for (const b of balls) { if (b.alive) { b.alive = false; b.m.visible = false; } removeDeco(b); b.under = b.over = null; b.held = -1; }
     for (const s of shots) { s.alive = false; s.m.visible = false; }
     for (const h of hs) { h.held = false; h.ball = null; h.has = false; }
-    bots.forEach(placeBot);
+    bots.slice(0, activeBotCount).forEach(placeBot);
     const starterSizes = [0.38, 0.27, 0.17]; // big base, medium middle, small head
     for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 1.05, starterSizes[i], spawn.z - 1.5), starterSizes[i]);
     ui.banner('Snow yard', 'Grip to pick up any snowball. Stack big, medium and small, then admire your coal smile!', '#7fd6ff', 6);
@@ -372,7 +374,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     updateBalls(dt, head.x, head.z);
 
     /* bots */
-    bots.forEach((b, i) => {
+    bots.slice(0, activeBotCount).forEach((b, i) => {
       if (b.hp <= 0) {
         b.down -= dt; b.g.rotation.z = THREE.MathUtils.damp(b.g.rotation.z, 1.45, 8, dt); b.g.position.set(b.x, 0.25, b.z);
         if (b.down <= 0) placeBot(b);
@@ -443,7 +445,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     const key = API.ko + '|' + API.hits + '|' + built;
     if (key !== hudKey) { hudKey = key; ui.setHud('KOs ' + API.ko, 'Hit ' + API.hits + '  Snowmen ' + built); }
   };
-  API.state = () => ({ balls: balls.filter(b => b.alive).length, bots: bots.map(b => ({ hp: b.hp, x: b.x, z: b.z })), built, shots: shots.filter(s => s.alive).length });
+  API.state = () => ({ balls: balls.filter(b => b.alive).length, bots: bots.slice(0, activeBotCount).map(b => ({ hp: b.hp, x: b.x, z: b.z })), built, shots: shots.filter(s => s.alive).length });
   API._balls = balls; API._bots = bots; API.newBall = newBall;
   return API;
 }
