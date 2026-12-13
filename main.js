@@ -6,6 +6,7 @@ import { createGore } from './gore.js';
 import { createRoulette } from './roulette.js';
 import { music } from './music.js';
 import { createSnowYard, S as SNOW } from './snow.js';
+import { Multiplayer } from './multiplayer.js';
 
 /* ------------------------------------------------------------------
    Gorilla Chaos VR
@@ -51,6 +52,48 @@ document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new THREE.Scene();
+const multiplayer = new Multiplayer();
+multiplayer.connect();
+const remotePlayers = new Map();
+const remotePalette = [0xff3d7f, 0x00d9ff, 0xffd23f, 0x70e04b, 0xb56bff, 0xff8a32];
+function makeRemotePlayer(player) {
+  const root = new THREE.Group();
+  const color = remotePalette[remotePlayers.size % remotePalette.length];
+  const fur = new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x33231d, roughness: 0.9 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), fur); body.position.y = -0.35; root.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), fur); head.position.y = 0.05; root.add(head);
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), dark); face.position.set(0, 0.02, -0.17); root.add(face);
+  const hands = [-1, 1].map(side => { const h = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), dark); root.add(h); return h; });
+  scene.add(root);
+  return { root, hands, name: player.name || 'Player' };
+}
+function removeRemotePlayer(id) { const p = remotePlayers.get(id); if (p) { scene.remove(p.root); remotePlayers.delete(id); } }
+function updateRemotePlayers() {
+  for (const [id, data] of multiplayer.players) {
+    if (!data.state?.position) continue;
+    let avatar = remotePlayers.get(id);
+    if (!avatar) { avatar = makeRemotePlayer(data); remotePlayers.set(id, avatar); }
+    const s = data.state, pos = s.position;
+    avatar.root.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+    avatar.root.rotation.y = Number(s.rotation) || 0;
+    for (let i = 0; i < 2; i++) {
+      const hp = s.hands?.[i];
+      avatar.hands[i].visible = !!hp;
+      if (hp) avatar.hands[i].position.set(hp[0] - pos[0], hp[1] - pos[1], hp[2] - pos[2]);
+    }
+  }
+  for (const id of [...remotePlayers.keys()]) if (!multiplayer.players.has(id)) removeRemotePlayer(id);
+}
+multiplayer.on('player-left', msg => removeRemotePlayer(msg.playerId));
+multiplayer.on('joined', () => { showBanner('Room joined', 'You are connected to the lodge', '#3dff7a', 3); });
+multiplayer.on('error', msg => showBanner('Multiplayer', msg.message || 'Something went wrong', '#ff3d7f', 3));
+multiplayer.on('room-updated', msg => {
+  const m = msg.room?.mode;
+  if (m === 'chaos' && mode !== 'chaos') startChaos(false);
+  else if (m === 'snow' && mode !== 'snow') startSnow(false);
+  else if (m === 'lobby' && mode !== 'lobby') enterLobby(true, false);
+});
 const bgCur = new THREE.Color('#35e0a1');
 scene.background = bgCur;
 scene.fog = new THREE.Fog(bgCur.clone(), 28, 90);
@@ -532,7 +575,8 @@ function onSqueezeHand(i) {
 }
 
 /* ---------- modes: the Christmas lodge, roulette at its table, and the chaos arena ---------- */
-function enterLobby(quiet) {
+function enterLobby(quiet, announceMode = true) {
+  if (announceMode) multiplayer.setMode('lobby');
   if (roulette.active) roulette.stop();
   mode = 'lobby'; gameState = 'preview';
   if (snow.active) snow.stop();
@@ -546,7 +590,8 @@ function enterLobby(quiet) {
   syncMusic();
   if (!quiet) showBanner('Christmas lodge', 'Touch the portal for chaos, or the menu panel for roulette', '#ff3d3d', 5);
 }
-function startChaos() {
+function startChaos(announceMode = true) {
+  if (announceMode) multiplayer.setMode('chaos');
   if (roulette.active) roulette.stop();
   mode = 'chaos';
   if (snow.active) snow.stop();
@@ -555,7 +600,8 @@ function startChaos() {
   syncMusic();
   startGame();
 }
-function startSnow() {
+function startSnow(announceMode = true) {
+  if (announceMode) multiplayer.setMode('snow');
   if (roulette.active) roulette.stop();
   mode = 'snow'; gameState = 'preview';
   arena.visible = false; lobby.group.visible = false; snow.group.visible = true; solids = snow.solids;
@@ -944,6 +990,12 @@ function tick(dt, presenting) {
   }
 
   if (presenting) stepVR(dt); else preview();
+  if (presenting && multiplayer.self) {
+    toWorld(camera.position, _netHead);
+    const netHands = hands.map(h => h.tracked ? h.world.toArray() : null);
+    multiplayer.state({ position:_netHead.toArray(), rotation:rig.rotation.y, hands:netHands, mode });
+  }
+  updateRemotePlayers();
   updateBody(presenting && mode === 'snow');
   updateCocos(dt, presenting);
   if (mode !== 'chaos') {
@@ -956,6 +1008,7 @@ function tick(dt, presenting) {
   drawHud();
 }
 
+const _netHead = new THREE.Vector3();
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   tick(Math.min(0.05, clock.getDelta()), renderer.xr.isPresenting);
