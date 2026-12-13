@@ -326,7 +326,7 @@ export function createSledHill({ ui }) {
       hazards.forEach(item => { item.hit = false; item.group.visible = true; });
       sledVisual.position.set(this.spawn.x, this.spawn.y, this.spawn.z + 0.55); sledVisual.rotation.set(0, 0, 0);
       group.visible = true; sledVisual.visible = true;
-      ui?.banner?.('SLED HILL!', 'Thumbstick: steer  •  Push forward: accelerate  •  Trigger: TURBO!', '#55d8ff', 5);
+      ui?.banner?.('SLED HILL!', 'Either stick: left/right to steer, up to accelerate, down to brake. Hold trigger or grip for TURBO!', '#55d8ff', 5);
       ui?.setHud?.('HILL 1 / 5', 'Stick: steer  •  Trigger: turbo');
       return this.position;
     },
