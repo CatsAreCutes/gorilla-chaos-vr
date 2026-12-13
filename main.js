@@ -319,6 +319,68 @@ const hands = [0, 1].map(i => {
   return h;
 });
 
+/* Visible tracked-hand model: every finger segment follows the Quest's real joint transforms. */
+const fingerChains = [
+  ['thumb-metacarpal','thumb-phalanx-proximal','thumb-phalanx-distal','thumb-tip'],
+  ['index-finger-metacarpal','index-finger-proximal','index-finger-intermediate','index-finger-distal','index-finger-tip'],
+  ['middle-finger-metacarpal','middle-finger-proximal','middle-finger-intermediate','middle-finger-distal','middle-finger-tip'],
+  ['ring-finger-metacarpal','ring-finger-proximal','ring-finger-intermediate','ring-finger-distal','ring-finger-tip'],
+  ['pinky-finger-metacarpal','pinky-finger-proximal','pinky-finger-intermediate','pinky-finger-distal','pinky-finger-tip']
+];
+const handSkin = new THREE.MeshStandardMaterial({color:'#bd896b',roughness:0.78});
+const handJointGeo = new THREE.SphereGeometry(0.017,10,8);
+const handPalmGeo = new THREE.SphereGeometry(1,16,12);
+const handBoneGeo = new THREE.CylinderGeometry(0.014,0.016,1,8);
+const _handJointWorld = new THREE.Vector3(), _handA = new THREE.Vector3(), _handB = new THREE.Vector3();
+const _handDir = new THREE.Vector3(), _handMid = new THREE.Vector3();
+function createTrackedHandModel(h) {
+  const root = new THREE.Group(); rig.add(root);
+  const palm = new THREE.Mesh(handPalmGeo,handSkin); palm.scale.set(0.057,0.035,0.075); root.add(palm);
+  const chains = fingerChains.map(names => {
+    const bones=[];
+    for(let i=1;i<names.length;i++){const bone=new THREE.Mesh(handBoneGeo,handSkin);root.add(bone);bones.push(bone);}
+    const joints=names.map(()=>{const dot=new THREE.Mesh(handJointGeo,handSkin);root.add(dot);return dot;});
+    return {names,bones,joints};
+  });
+  h.handModel={root,palm,chains}; h.touchWorld=new THREE.Vector3();
+}
+for(const h of hands) createTrackedHandModel(h);
+function updateTrackedHandModel(h) {
+  const visual=h.handModel;
+  if(!h.src?.hand || !h.hand.visible){visual.root.visible=false;h.touchWorld.copy(h.world);return;}
+  h.hand.updateWorldMatrix(true,true);
+  const localJoint=name=>{
+    const j=h.hand.joints[name];
+    if(!j || !j.visible)return null;
+    j.getWorldPosition(_handJointWorld);
+    rig.worldToLocal(_handJointWorld);
+    return _handJointWorld.clone();
+  };
+  visual.root.visible=true;
+  const wrist=localJoint('wrist'), mid=localJoint('middle-finger-metacarpal');
+  if(wrist && mid){
+    visual.palm.position.copy(wrist).lerp(mid,0.48);
+    _handDir.copy(mid).sub(wrist);
+    if(_handDir.lengthSq()>1e-6) visual.palm.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),_handDir.normalize());
+  }
+  for(const chain of visual.chains){
+    const points=chain.names.map(localJoint);
+    for(let i=0;i<chain.bones.length;i++){
+      const bone=chain.bones[i],a=points[i],b=points[i+1];
+      bone.visible=!!(a&&b);
+      if(!a||!b)continue;
+      _handDir.copy(b).sub(a);const len=_handDir.length();
+      if(len<1e-5){bone.visible=false;continue;}
+      bone.position.copy(a).add(b).multiplyScalar(0.5);
+      bone.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),_handDir.multiplyScalar(1/len));
+      bone.scale.set(1,len,1);
+    }
+    chain.joints.forEach((dot,i)=>{dot.visible=!!points[i];if(points[i])dot.position.copy(points[i]);});
+  }
+  const tip=localJoint('index-finger-tip');
+  if(tip)toWorld(tip,h.touchWorld);else h.touchWorld.copy(h.world);
+}
+
 /* Where a hand is, in rig space. Returns false when the hand is not tracked right now. */
 function handLocal(h, out) {
   if (h.src && h.src.hand) {
@@ -754,11 +816,12 @@ function stepVR(dt) {
   if (mode === 'roulette') {
     hands.forEach(h => {
       h.tracked = handLocal(h, h.local);
-      h.ball.visible = h.tracked;
+      h.ball.visible = h.tracked && !h.src?.hand;
       if (h.tracked) {
         h.ball.position.copy(h.local);
         toWorld(h.local, h.world);
       }
+      updateTrackedHandModel(h);
       h.has = false;
       h.touching = false;
     });
@@ -780,8 +843,9 @@ function stepVR(dt) {
       setHandTouch(h, i, false);
       return;
     }
-    h.ball.visible = true;
+    h.ball.visible = !h.src?.hand;
     h.ball.position.copy(h.local);
+    updateTrackedHandModel(h);
     if (!h.has) { h.prev.copy(h.local); h.has = true; }
     _dl.copy(h.local).sub(h.prev).multiplyScalar(s).applyQuaternion(rig.quaternion);   // how far the hand moved, in the world
     h.prev.copy(h.local);
@@ -842,7 +906,7 @@ function stepVR(dt) {
   for (const h of hands) if (h.tracked) toWorld(h.local, h.world);
   if (mode === 'lobby') {
     _tp.length = 0;
-    for (const h of hands) if (h.tracked) _tp.push(h.world);
+    for (const h of hands) if (h.tracked) _tp.push(h.touchWorld || h.world);
     toWorld(camera.position, _head); _tp.push(_head);
     lobby.touch(_tp, dt);
   }
