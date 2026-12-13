@@ -247,7 +247,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     for (const h of hs) { h.held = false; h.ball = null; h.has = false; }
     bots.forEach(placeBot);
     for (let i = 0; i < 3; i++) newBall(_p.set(spawn.x + (i - 1) * 0.7, 0.1, spawn.z - 1.4 - i * 0.3), 0.1);
-    ui.banner('Snow yard', 'Swing your arms to walk. Squeeze near the ground to scoop snow. The bots only fight back if you hit them', '#7fd6ff', 6);
+    ui.banner('Snow yard', 'Stay in place and move your hands freely. Touch the snow to scoop it. The bots only fight back if you hit them', '#7fd6ff', 6);
   };
   API.stop = () => {
     API.active = false; group.visible = false;
