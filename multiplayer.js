@@ -10,6 +10,9 @@ export class Multiplayer {
     this.connected = false;
     this.lastStateAt = 0;
     this.queue = [];
+    this.desiredRoom = null;
+    this.desiredName = 'Player';
+    this.reconnectTimer = null;
   }
   on(type, fn) {
     if (!this.listeners.has(type)) this.listeners.set(type, new Set());
@@ -28,6 +31,7 @@ export class Multiplayer {
     this.socket = ws;
     ws.addEventListener('open', () => {
       this.connected = true;
+      if (this.desiredRoom) ws.send(JSON.stringify({ type:'join', code:this.desiredRoom, name:this.desiredName }));
       for (const msg of this.queue.splice(0)) ws.send(JSON.stringify(msg));
       this.emit('connected');
     });
@@ -35,6 +39,7 @@ export class Multiplayer {
       let msg; try { msg = JSON.parse(e.data); } catch { return; }
       if (msg.type === 'joined') {
         this.self = msg.self; this.room = msg.room; this.hostId = msg.hostId;
+        this.desiredRoom = msg.self?.room || null;
         this.players.clear();
         for (const p of msg.players || []) if (p.id !== this.self.id) this.players.set(p.id, p);
       } else if (msg.type === 'player-joined') {
@@ -52,6 +57,7 @@ export class Multiplayer {
     ws.addEventListener('close', () => {
       this.connected = false; this.emit('disconnected');
       if (this.socket === ws) this.socket = null;
+      if (!this.reconnectTimer) this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.connect(); }, 2500);
     });
     ws.addEventListener('error', () => this.emit('connection-error'));
   }
@@ -61,9 +67,9 @@ export class Multiplayer {
     else if (!this.socket || this.socket.readyState === WebSocket.CONNECTING) this.queue.push(msg);
   }
   list() { this.send('list'); }
-  create(visibility = 'public', name = 'Player', capacity = 8) { this.send('create', { visibility, name, capacity }); }
-  join(code, name = 'Player') { this.send('join', { code, name }); }
-  leave() { this.send('leave'); }
+  create(visibility = 'public', name = 'Player', capacity = 8) { this.desiredRoom = null; this.desiredName = name; this.send('create', { visibility, name, capacity }); }
+  join(code, name = 'Player') { this.desiredRoom = String(code || '').trim().toUpperCase(); this.desiredName = name; this.send('join', { code:this.desiredRoom, name }); }
+  leave() { this.desiredRoom = null; this.send('leave'); }
   setMode(mode) { if (this.self?.id === this.hostId) this.send('mode', { mode }); }
   event(event, data) { this.send('event', { event, data }); }
   state(state, force = false) {
