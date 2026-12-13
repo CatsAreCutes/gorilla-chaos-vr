@@ -155,6 +155,13 @@ export function createSledHill({ ui }) {
   sections.forEach((section, index) => {
     const signProgress = section.start + 4;
     const signY = surfaceHeight(signProgress) + 5.0;
+    const gateProgress = section.start + 1.2;
+    const gate = new THREE.Mesh(
+      new THREE.TorusGeometry(5.35, 0.16, 10, 48),
+      new THREE.MeshStandardMaterial({ color: section.color, emissive: section.color, emissiveIntensity: 0.65, metalness: 0.22, roughness: 0.3 })
+    );
+    gate.position.set(0, surfaceHeight(gateProgress) + 5.2, -gateProgress);
+    group.add(gate);
     for (const x of [-7.6, 7.6]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 4.9, 0.26), railMaterial);
       post.position.set(x, signY - 2.35, -signProgress);
