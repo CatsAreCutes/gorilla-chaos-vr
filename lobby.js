@@ -478,7 +478,7 @@ export function buildLobby(handlers) {
 
   let tw = 0, portalCool = 0;
   const _lp = new THREE.Vector3();
-  lobby.touch = (points, dt) => {
+  lobby.touch = (points, dt, computerPoints = points) => {
     portalCool = Math.max(0, portalCool - dt);
     for (const b of buttons) { b.cool = Math.max(0, b.cool - dt); b.flash = Math.max(0, b.flash - dt); b.g.position.z = 0.05 - (b.flash > 0 ? 0.03 : 0); b.body.material.emissiveIntensity = 0.25 + b.flash * 2; }
     for (const p of points) {
@@ -490,10 +490,10 @@ export function buildLobby(handlers) {
           if (Math.abs(_lp.x - bx) < b.w / 2 + 0.05 && Math.abs(_lp.y - by) < b.h / 2 + 0.05) { b.cool = 0.7; b.flash = 0.25; audio.cock(); b.onPress(); }
         }
       }
-      lobby.touchComputer([p], dt);
       _lp.copy(p); portal.worldToLocal(_lp);
       if (portalCool <= 0 && _lp.x * _lp.x + _lp.y * _lp.y < 1.5 * 1.5 && Math.abs(_lp.z) < 0.5) { portalCool = 2; audio.bell(); handlers.onChaos(); }
     }
+    lobby.touchComputer(computerPoints, dt);
   };
   lobby.update = (dt, time) => {
     for (const f of lobby.flames) { const k = 0.8 + 0.4 * Math.sin(time * 9 + f.userData.ph) + 0.15 * Math.sin(time * 23 + f.userData.ph * 2); f.scale.set(1 + 0.15 * Math.sin(time * 7 + f.userData.ph), k, 1); }
