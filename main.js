@@ -691,8 +691,9 @@ function stepVR(dt) {
   stun = Math.max(0, stun - dt);
 
   if (mode === 'snow') {
-    /* The camera stays at the player's normal tracked height.
-       Plant a tracked hand on the snow, then move it backward to push the rig forward. */
+    /* Snow Yard is stationary: the rig origin stays on the snow at Y=0.
+       XR local-floor keeps the camera at normal standing height. Only the
+       tracked hand spheres move; touching the snow never moves the player. */
     let tx = 0;
     for (const h of hands) {
       const gp = h.src && h.src.gamepad;
@@ -704,62 +705,26 @@ function stepVR(dt) {
     turnVel += (wantTurn - turnVel) * (1 - Math.exp(-9 * dt));
     if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
 
-    let planted = 0;
-    _hp.set(0, 0, 0);
-    _rv.set(0, 0, 0);
-    hands.forEach((h, i) => {
+    for (const [i, h] of hands.entries()) {
       h.tracked = handLocal(h, h.local);
       h.ball.visible = h.tracked;
       if (!h.tracked) {
         h.has = false;
         setHandTouch(h, i, false);
-        return;
+        continue;
       }
-
       h.ball.position.copy(h.local);
-      if (!h.has) {
-        h.prev.copy(h.local);
-        h.has = true;
-      }
-      _dl.copy(h.local).sub(h.prev).multiplyScalar(s).applyQuaternion(rig.quaternion);
-      h.prev.copy(h.local);
+      h.has = true;
       toWorld(h.local, h.world);
-
       const nearGround = contactNormal(h.world, (HAND_R + SKIN) * s, _cn);
-      const touchingSnow = nearGround && _cn.y > 0.6 && stun <= 0 && _dl.dot(_cn) < 0.003 * s;
-      if (touchingSnow) {
-        _hp.sub(_dl);
-        _rv.addScaledVector(_dl, -1 / Math.max(dt, 0.001));
-        planted++;
-      }
+      const touchingSnow = nearGround && _cn.y > 0.6;
       setHandTouch(h, i, touchingSnow);
-    });
-
-    if (planted > 0) {
-      _hp.multiplyScalar(1 / planted);
-      _hp.y = 0;                         // Snow Yard movement stays level; don't lower the viewpoint.
-      if (_hp.length() > MAX_PUSH * s) _hp.setLength(MAX_PUSH * s);
-      _hp.y = 0;
-      rig.position.add(_hp);
-
-      _rv.multiplyScalar(LAUNCH / planted);
-      _rv.y = 0;
-      launchVel.lerp(_rv, 1 - Math.exp(-14 * dt));
-      vel.set(0, 0, 0);
-      wasTouching = true;
-    } else {
-      if (wasTouching) {
-        vel.copy(launchVel).clampLength(0, MAX_SPEED);
-        launchVel.set(0, 0, 0);
-        wasTouching = false;
-      }
-      vel.y = 0;
-      vel.multiplyScalar(Math.exp(-2.8 * dt));
-      rig.position.addScaledVector(vel, dt);
     }
 
-    rig.position.y = snow.spawn.y;       // Keep the normal standing POV height.
-    snow.bound(rig.position, 0.6);
+    rig.position.y = 0;
+    vel.set(0, 0, 0);
+    launchVel.set(0, 0, 0);
+    wasTouching = false;
     return;
   }
 
