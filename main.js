@@ -1012,17 +1012,26 @@ function updateBody(on) {
   toWorld(camera.position, _by);
   camera.getWorldDirection(_bf); _bf.y = 0; if (_bf.lengthSq() < 1e-4) _bf.set(0, 0, -1); _bf.normalize();
   _br.set(-_bf.z, 0, _bf.x);
-  const top = Math.max(0.5, _by.y - 0.22), gy = rig.position.y;
-  /* the torso sits on the ground and reaches up under your head, so crouching folds it down with you */
-  const bx = _by.x - _bf.x * 0.12, bz = _by.z - _bf.z * 0.12;
-  torso.position.set(bx, gy + top / 2, bz); torso.scale.set(0.3, top / 2, 0.24); torso.rotation.y = Math.atan2(_bf.x, _bf.z);
-  chestPatch.position.set(bx + _bf.x * 0.13, gy + top * 0.6, bz + _bf.z * 0.13); chestPatch.scale.set(0.2, top * 0.26, 0.14); chestPatch.rotation.y = torso.rotation.y;
+  const gy = rig.position.y;
+  /* In the Snow Yard the gorilla lies belly-down, with its underside against the snow. */
+  const bellyY = Math.max(0.18, gy + 0.16);
+  const bx = _by.x - _bf.x * 0.3, bz = _by.z - _bf.z * 0.3;
+  torso.position.set(bx, bellyY, bz);
+  torso.scale.set(0.32, 0.18, 0.58);
+  torso.rotation.y = Math.atan2(_bf.x, _bf.z);
+  chestPatch.position.set(bx, bellyY + 0.15, bz);
+  chestPatch.scale.set(0.25, 0.025, 0.42);
+  chestPatch.rotation.y = torso.rotation.y;
   hands.forEach((h, i) => {
     const arm = armMesh[i];
     if (!h.tracked) { arm.visible = false; return; }
     arm.visible = true;
     const side = i === 0 ? -1 : 1;
-    _bs.set(bx + _br.x * 0.3 * side, gy + top * 0.82, bz + _br.z * 0.3 * side);
+    _bs.set(
+      bx + _br.x * 0.23 * side + _bf.x * 0.2,
+      bellyY + 0.07,
+      bz + _br.z * 0.23 * side + _bf.z * 0.2
+    );
     _bd.copy(h.world).sub(_bs);
     const len = _bd.length(); if (len < 1e-4) return;
     arm.position.copy(_bs).addScaledVector(_bd, 0.5); arm.scale.set(1, len, 1);
