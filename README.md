@@ -103,3 +103,9 @@ Touch **SNOW YARD** on the lodge panel. Controllers are needed.
 - Stack a big ball, a medium ball and a small ball to make a snowman with a hat, nose, eyes and scarf. A fast snowball knocks a snowman apart.
 - Eight legless gorilla bots in Santa hats knuckle-walk around the yard on swinging arms. They leave you alone until you hit one, then that bot throws snowballs back. Three hits knock a bot out for a few seconds. The HUD counts your KOs, the hits you took and your snowmen.
 - Walk into the green LODGE door to go back.
+
+## Visual upgrade
+
+- **Snow yard**: now a night scene with a moving aurora, stars and a moon, a crackling bonfire with embers, an igloo, giant candy canes, floating magic lights and glowing lamps.
+- **Chaos arena**: an aurora sky that changes color with each rule, floating confetti and huge spinning neon rings.
+- **Lodge**: a toy train circles the room, and the roulette table gets a dramatic spotlight while the rest of the room dims.

@@ -344,7 +344,32 @@ export function buildLobby(handlers) {
       if (portalCool <= 0 && _lp.x * _lp.x + _lp.y * _lp.y < 1.5 * 1.5 && Math.abs(_lp.z) < 0.5) { portalCool = 2; audio.bell(); handlers.onChaos(); }
     }
   };
+  /* ---------- toy train circling the room ---------- */
+  const trainG = new THREE.Group(); group.add(trainG);
+  const TR = 6.6;
+  { const track = mesh(new THREE.TorusGeometry(TR, 0.07, 6, 96), std({ color: '#3a3a40', metalness: 0.7, roughness: 0.4 }), 0, 0.04, 0); track.rotation.x = Math.PI / 2;
+    const ties = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.04, 0.1), std({ color: '#4a2a14' }), 120), _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _ty = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 2; ties.setMatrixAt(i, _tm.compose(new THREE.Vector3(Math.cos(a) * TR, 0.02, Math.sin(a) * TR), _tq.setFromAxisAngle(_ty, -a), new THREE.Vector3(1, 1, 1))); }
+    group.add(ties); }
+  const trainCars = [];
+  [['#d6151f', 'loco'], ['#1f6b3a'], ['#ffd23f'], ['#1d4f9a'], ['#b44bff']].forEach(([col, kind], i) => {
+    const car = new THREE.Group(); trainG.add(car);
+    mesh(new THREE.BoxGeometry(0.9, 0.32, 0.42), std({ color: col, roughness: 0.4 }), 0, 0.3, 0, car);
+    mesh(new THREE.BoxGeometry(0.96, 0.05, 0.46), std({ color: '#222' }), 0, 0.12, 0, car);
+    for (const sx of [-0.3, 0.3]) for (const sz of [-0.22, 0.22]) mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12), std({ color: '#111' }), sx, 0.1, sz, car).rotation.x = Math.PI / 2;
+    if (kind === 'loco') {
+      mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 14), std({ color: '#222', metalness: 0.5 }), 0.3, 0.58, 0, car).rotation.z = Math.PI / 2;
+      mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.22, 10), std({ color: '#111' }), 0.5, 0.82, 0, car);
+      mesh(new THREE.BoxGeometry(0.34, 0.34, 0.4), std({ color: '#a8101a' }), -0.25, 0.62, 0, car);
+      mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff3b0' }), 0.62, 0.55, 0, car);
+    } else mesh(new THREE.BoxGeometry(0.7, 0.2, 0.36), std({ color: '#fff', emissive: col, emissiveIntensity: 0.4 }), 0, 0.52, 0, car);
+    trainCars.push(car);
+  });
+  let trainA = 0;
+
   lobby.update = (dt, time) => {
+    trainA += dt * 0.55;
+    trainCars.forEach((c, i) => { const ang = -(trainA - i * 0.16); c.position.set(Math.cos(ang) * TR, 0, Math.sin(ang) * TR); c.rotation.y = Math.PI / 2 - ang; });
     for (const f of lobby.flames) { const k = 0.8 + 0.4 * Math.sin(time * 9 + f.userData.ph) + 0.15 * Math.sin(time * 23 + f.userData.ph * 2); f.scale.set(1 + 0.15 * Math.sin(time * 7 + f.userData.ph), k, 1); }
     fireLight.intensity = 8 + 2.5 * Math.sin(time * 11) + 1.5 * Math.sin(time * 27);
     tw -= dt;

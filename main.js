@@ -5,6 +5,7 @@ import { buildLobby, L } from './lobby.js';
 import { createGore } from './gore.js';
 import { createRoulette } from './roulette.js';
 import { music } from './music.js';
+import { createSky } from './sky.js';
 import { createSnowYard, S as SNOW } from './snow.js';
 
 /* ------------------------------------------------------------------
@@ -232,6 +233,19 @@ for (let i = 0; i < COCONUTS; i++) {
   m.visible = false; arena.add(m);
   const c = { m, vy: -6 }; resetCoco(c, true); cocos.push(c);
 }
+
+/* ---------- chaos arena extras: aurora sky, floating confetti, spinning neon rings ---------- */
+const chaosSky = createSky({ aurora: 1.3, stars: 1, moon: false, top: '#10062e', bottom: '#4a1d9a', auroraA: '#ff2d95', auroraB: '#00e5ff' });
+arena.add(chaosSky.mesh);
+const NC = 900, cpos = new Float32Array(NC * 3), ccol = new Float32Array(NC * 3), cph = new Float32Array(NC);
+{ const c = new THREE.Color(); for (let i = 0; i < NC; i++) { cpos[i * 3] = (Math.random() * 2 - 1) * ARENA; cpos[i * 3 + 1] = Math.random() * CEIL; cpos[i * 3 + 2] = (Math.random() * 2 - 1) * ARENA; cph[i] = Math.random() * 6; c.setHSL(Math.random(), 1, 0.6); ccol.set([c.r, c.g, c.b], i * 3); } }
+const confGeo = new THREE.BufferGeometry(); confGeo.setAttribute('position', new THREE.BufferAttribute(cpos, 3)); confGeo.setAttribute('color', new THREE.BufferAttribute(ccol, 3));
+const confetti = new THREE.Points(confGeo, new THREE.PointsMaterial({ size: 0.16, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+confetti.frustumCulled = false; arena.add(confetti);
+const rings = [0, 1, 2].map(i => {
+  const r = new THREE.Mesh(new THREE.TorusGeometry(60 + i * 18, 0.7, 8, 96), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(i / 3, 1, 0.6), fog: false }));
+  r.position.set(0, 10 + i * 6, 0); r.rotation.x = Math.PI / 2 + (i - 1) * 0.5; arena.add(r); return r;
+});
 
 /* ---------- hands ---------- */
 const gripDown = [0, 0];   // bit 1: trigger or pinch, bit 2: grip. Either one picks up snow in the snow yard.
@@ -873,7 +887,8 @@ function updateCocos(dt, presenting) {
 const white = new THREE.Color('#ffffff');
 const bgTarget = new THREE.Color();
 const _lc = new THREE.Color('#ffb02e');
-const lodgeBg = new THREE.Color('#0a1226'), dayBg = new THREE.Color('#9cc3ee');
+const _sk = new THREE.Vector3();
+const lodgeBg = new THREE.Color('#0a1226'), dayBg = new THREE.Color('#162a55');
 function tickBanner(dt) {
   if (bannerT > 0) {
     bannerT -= dt;
@@ -887,13 +902,22 @@ function visuals(dt) {
     const out = mode === 'snow';
     bgCur.lerp(out ? dayBg : lodgeBg, k);
     scene.fog.color.copy(bgCur);
-    scene.fog.near += ((out ? 22 : 8) - scene.fog.near) * k; scene.fog.far += ((out ? 75 : 45) - scene.fog.far) * k;
-    hemi.intensity += ((out ? 1.25 : 0.7) - hemi.intensity) * k; sun.intensity += ((out ? 1.1 : 0) - sun.intensity) * k;
+    scene.fog.near += ((out ? 14 : 8) - scene.fog.near) * k; scene.fog.far += ((out ? 70 : 45) - scene.fog.far) * k;
+    hemi.intensity += ((out ? 1.0 : mode === 'roulette' ? 0.3 : 0.7) - hemi.intensity) * k; sun.intensity += ((out ? 0.55 : 0) - sun.intensity) * k;
     tickBanner(dt);
     return;
   }
   bgTarget.set(rule.bg);
   bgCur.lerp(bgTarget, k);
+  toWorld(camera.position, _sk);
+  chaosSky.update(time, _sk);
+  chaosSky.mat.uniforms.uBot.value.copy(bgCur).multiplyScalar(0.7);
+  chaosSky.mat.uniforms.uTop.value.copy(bgCur).multiplyScalar(0.12);
+  chaosSky.mat.uniforms.uAurora.value = rule.dark ? 0.4 : 1.3;
+  { const a = confGeo.attributes.position.array;
+    for (let i = 0; i < NC; i++) { a[i * 3 + 1] += Math.sin(time * 0.8 + cph[i]) * dt * 0.8 + dt * 0.35; a[i * 3] += Math.cos(time * 0.5 + cph[i]) * dt * 0.6; if (a[i * 3 + 1] > CEIL) a[i * 3 + 1] = 0; }
+    confGeo.attributes.position.needsUpdate = true; }
+  rings.forEach((r, i) => { r.rotation.z += dt * (0.15 + i * 0.1) * (i % 2 ? -1 : 1); r.material.color.setHSL((time * 0.05 + i / 3) % 1, 1, 0.6); });
   scene.fog.color.copy(bgCur);
   scene.fog.near += ((rule.dark ? 0.5 : 28) - scene.fog.near) * k;
   scene.fog.far += ((rule.dark ? 9 : 90) - scene.fog.far) * k;
@@ -971,6 +995,7 @@ function tick(dt, presenting) {
   updateBody(presenting && mode === 'snow');
   updateCocos(dt, presenting);
   if (mode !== 'chaos') {
+    tableSpot.intensity += ((mode === 'roulette' ? 90 : 0) - tableSpot.intensity) * (1 - Math.exp(-3 * dt));
     if (mode === 'snow') snow.update(dt, time);
     else { lobby.update(dt, time); gore.update(dt); roulette.update(dt); }
     deathA += (deathTarget - deathA) * (1 - Math.exp(-4 * dt));
@@ -1041,6 +1066,8 @@ const lobby = buildLobby({
   onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
 });
 scene.add(lobby.group);
+const tableSpot = new THREE.SpotLight('#fff1d0', 0, 16, 0.7, 0.6, 1.2);
+tableSpot.position.set(0, 6.4, 0); tableSpot.target.position.set(0, 0.9, 0); lobby.group.add(tableSpot, tableSpot.target);
 const gore = createGore(lobby.group, { half: L.half, tableR: L.tableR, tableTop: L.tableTop, height: L.height });
 
 /* red flash over the eyes when you are shot */

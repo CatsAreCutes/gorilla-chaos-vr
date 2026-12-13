@@ -4,6 +4,7 @@
    Gorilla bots in Santa hats throw snowballs back. */
 import * as THREE from 'three';
 import { audio } from './audio.js';
+import { createSky } from './sky.js';
 
 export const S = { half: 16 };
 const G = -9.8;
@@ -68,6 +69,57 @@ export function createSnowYard({ ui, botCount = 8 }) {
     const bulb = mesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshBasicMaterial({ color: lampCols[i % 4] }), x, 2.3, z);
     lamps.push(bulb);
   }
+
+  /* ---------- night sky with aurora and a moon ---------- */
+  const sky = createSky({ aurora: 1.1, top: '#040918', bottom: '#1b3a78' });
+  group.add(sky.mesh);
+
+  /* ---------- bonfire ---------- */
+  const fire = new THREE.Group(); fire.position.set(-6.5, 0, -5); group.add(fire);
+  const logMat = std({ color: '#4a2a14', roughness: 1 });
+  for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, l = mesh(new THREE.CylinderGeometry(0.09, 0.1, 1.1, 7), logMat, Math.cos(a) * 0.32, 0.28, Math.sin(a) * 0.32, fire); l.rotation.z = Math.cos(a) * 0.9; l.rotation.x = -Math.sin(a) * 0.9; }
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; mesh(new THREE.DodecahedronGeometry(0.17, 0), std({ color: '#6b6f78', roughness: 1 }), Math.cos(a) * 0.85, 0.1, Math.sin(a) * 0.85, fire); }
+  const flames = [['#ff3d00', 0.38, 1.1], ['#ff8a00', 0.28, 0.9], ['#ffd23f', 0.17, 0.65]].map(([c, r, h], i) => {
+    const m = mesh(new THREE.ConeGeometry(r, h, 10), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9 }), 0, 0.3 + h / 2, 0, fire); m.userData.ph = i * 2; m.userData.h = h; return m;
+  });
+  const fireLight = new THREE.PointLight('#ff8a3a', 12, 20, 1.5); fireLight.position.set(0, 1.0, 0); fire.add(fireLight);
+  const NE = 70, ep = new Float32Array(NE * 3), ev = new Float32Array(NE);
+  for (let i = 0; i < NE; i++) { ep[i * 3] = (Math.random() - 0.5) * 0.5; ep[i * 3 + 1] = Math.random() * 3; ep[i * 3 + 2] = (Math.random() - 0.5) * 0.5; ev[i] = 0.8 + Math.random() * 1.2; }
+  const emberGeo = new THREE.BufferGeometry(); emberGeo.setAttribute('position', new THREE.BufferAttribute(ep, 3));
+  const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({ color: '#ffb02e', size: 0.07, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); embers.frustumCulled = false; fire.add(embers);
+
+  /* ---------- igloo ---------- */
+  const igloo = new THREE.Group(); igloo.position.set(9, 0, -8); igloo.rotation.y = Math.atan2(-9, 8) ; group.add(igloo);
+  const iceMat = std({ color: '#e8f3ff', emissive: '#7fb2e8', emissiveIntensity: 0.35, roughness: 0.6 });
+  mesh(new THREE.SphereGeometry(2, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), iceMat, 0, 0, 0, igloo);
+  const tun = mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.6, 16, 1, false, 0, Math.PI), iceMat, 0, 0, 2.0, igloo); tun.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+  mesh(new THREE.CircleGeometry(0.62, 16), new THREE.MeshBasicMaterial({ color: '#ffb35c' }), 0, 0.5, 2.82, igloo);
+  const iglooLight = new THREE.PointLight('#ffb35c', 5, 10, 1.6); iglooLight.position.set(0, 1.0, 2.6); igloo.add(iglooLight);
+  for (let i = 1; i < 5; i++) { const ring = mesh(new THREE.TorusGeometry(Math.sqrt(4 - (i * 0.4) ** 2), 0.02, 4, 32), std({ color: '#9bbbe0' }), 0, i * 0.4, 0, igloo); ring.rotation.x = Math.PI / 2; }
+  obstacles.push({ x: 9, z: -8, r: 2.3 });
+  obstacles.push({ x: -6.5, z: -5, r: 1.1 });
+
+  /* ---------- giant candy canes ---------- */
+  const cane = (() => {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256; const x = cv.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 256); x.fillStyle = '#d6151f';
+    for (let i = -2; i < 10; i++) { x.beginPath(); x.moveTo(0, i * 40); x.lineTo(64, i * 40 - 30); x.lineTo(64, i * 40); x.lineTo(0, i * 40 + 30); x.fill(); }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 3); return std({ map: t, roughness: 0.4, emissive: '#ffffff', emissiveIntensity: 0.12 });
+  })();
+  for (let i = 0; i < 10; i++) {
+    const a = (i + 0.5) / 10 * Math.PI * 2, r = S.half - 1.6, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.hypot(x - exitPos.x, z - exitPos.z) < 3) continue;
+    mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 10), cane, x, 1.3, z);
+    const hook = mesh(new THREE.TorusGeometry(0.4, 0.11, 8, 16, Math.PI), cane, x + Math.cos(a + Math.PI / 2) * 0.4, 2.6, z + Math.sin(a + Math.PI / 2) * 0.4);
+    hook.rotation.y = -(a + Math.PI / 2); hook.rotation.z = 0;
+  }
+
+  /* ---------- floating magic lights ---------- */
+  const NM = 90, mp = new Float32Array(NM * 3), mcol = new Float32Array(NM * 3), mph = new Float32Array(NM);
+  const mc = new THREE.Color();
+  for (let i = 0; i < NM; i++) { mp[i * 3] = (R() * 2 - 1) * 15; mp[i * 3 + 1] = 0.4 + R() * 3.5; mp[i * 3 + 2] = (R() * 2 - 1) * 15; mph[i] = R() * 6; mc.setHSL(R(), 1, 0.65); mcol.set([mc.r, mc.g, mc.b], i * 3); }
+  const magicGeo = new THREE.BufferGeometry(); magicGeo.setAttribute('position', new THREE.BufferAttribute(mp, 3)); magicGeo.setAttribute('color', new THREE.BufferAttribute(mcol, 3));
+  const magic = new THREE.Points(magicGeo, new THREE.PointsMaterial({ size: 0.16, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })); magic.frustumCulled = false; group.add(magic);
 
   /* ---------- falling snow ---------- */
   const NS = 700, sp = new Float32Array(NS * 3);
@@ -420,6 +472,15 @@ export function createSnowYard({ ui, botCount = 8 }) {
     const a = snowGeo.attributes.position.array;
     for (let i = 0; i < NS; i++) { a[i * 3 + 1] -= dt * (0.7 + (i % 5) * 0.15); a[i * 3] += Math.sin(time * 0.5 + i) * dt * 0.25; if (a[i * 3 + 1] < 0) a[i * 3 + 1] = 14; }
     snowGeo.attributes.position.needsUpdate = true;
+    sky.update(time, head);
+    flames.forEach(f => { const k = 0.8 + 0.35 * Math.sin(time * 11 + f.userData.ph) + 0.15 * Math.sin(time * 27 + f.userData.ph * 3); f.scale.set(1 - (k - 1) * 0.3, k, 1 - (k - 1) * 0.3); f.position.y = 0.3 + f.userData.h * k / 2; });
+    fireLight.intensity = 12 + 3.5 * Math.sin(time * 13) + 2 * Math.sin(time * 31);
+    const ea = emberGeo.attributes.position.array;
+    for (let i = 0; i < NE; i++) { ea[i * 3 + 1] += ev[i] * dt; ea[i * 3] += Math.sin(time * 2 + i) * dt * 0.3; if (ea[i * 3 + 1] > 4) { ea[i * 3 + 1] = 0.3; ea[i * 3] = (Math.random() - 0.5) * 0.4; ea[i * 3 + 2] = (Math.random() - 0.5) * 0.4; } }
+    emberGeo.attributes.position.needsUpdate = true;
+    const ma = magicGeo.attributes.position.array;
+    for (let i = 0; i < NM; i++) { ma[i * 3] += Math.sin(time * 0.7 + mph[i]) * dt * 0.4; ma[i * 3 + 1] += Math.cos(time * 0.9 + mph[i]) * dt * 0.25; ma[i * 3 + 2] += Math.cos(time * 0.5 + mph[i]) * dt * 0.4; }
+    magicGeo.attributes.position.needsUpdate = true;
     lamps.forEach((l, i) => l.material.color.set(lampCols[(i + Math.floor(time * 2)) % 4]));
     portal.userData.swirl.rotation.z = time;
 
