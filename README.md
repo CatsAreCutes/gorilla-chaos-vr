@@ -142,7 +142,10 @@ Press **X or Y on the left controller** to open a small menu next to your left h
 Touch **SLED HILL** on the lodge menu or select it from the wrist menu. This is a separate first-person sled ride, so the Snow Yard and Chaos arena remain unchanged.
 
 - Five downhill sections get progressively longer and steeper. The fifth hill is the tallest and steepest.
-- Move both hands to the left or right of your view to steer the sled across the slope. The ride accelerates downhill automatically.
-- The final section is a large launch ramp. You fly off the end and land on the snow below.
+- Move either controller's thumbstick left or right to steer. The sled banks gently into turns.
+- Push a thumbstick forward to accelerate; pull it backward to brake.
+- Hold the trigger or grip for TURBO. The blue flames show when boost is active.
+- Collect the floating star rings for points, combo bonuses, and more turbo. Dodge the blue snow bumpers.
+- The final section is a taller launch ramp. Steer in the air and try to land cleanly.
 - After landing, press the trigger to ride again or squeeze grip to return to the lodge.
 - The sled is a solo ride at present; multiplayer shares player positions and the selected room mode, but does not yet synchronize sled physics.
