@@ -318,7 +318,7 @@ export function buildLobby(handlers) {
         const y = 232 + i*58; c.fillStyle = selectedRoom === r.code ? '#315c45' : '#1b3329'; c.fillRect(28,y-28,744,48);
         c.fillStyle = '#ffffff'; c.fillText(r.code + '   ' + r.players + '/' + r.capacity + ' players   ' + r.mode.toUpperCase() + '   ' + r.openSeats + ' open', 42,y+3);
       });
-      c.fillStyle = '#9affb4'; c.font = '17px Arial'; c.fillText('Touch a listed room to join. Use the keyboard to enter a private code.', 30, 438);
+      c.fillStyle = '#9affb4'; c.font = '17px Arial'; c.fillText('Touch a listed room to select it. Use the keyboard for private codes.', 30, 438);
     } else {
       c.fillStyle = '#ffffff'; c.font = '21px Arial';
       c.fillText('Public rooms appear in the browser.', 34, 190);
@@ -327,6 +327,8 @@ export function buildLobby(handlers) {
       c.fillText('Players can join while a game is running', 34, 310);
       c.fillText('if there is an open seat.', 34, 342);
     }
+    const labels = [['ROOMS',30,160, '#276b45'],['SETTINGS',190,160,'#31547a'],['REFRESH',610,160,'#31547a'],['CREATE PUBLIC',30,430,'#276b45'],['CREATE PRIVATE',250,430,'#31547a'],['JOIN',520,430,'#276b45'],['LEAVE',650,430,'#7a3040']];
+    for (const [label,x,y,col] of labels) { c.fillStyle=col; c.fillRect(x,y-26,label==='CREATE PUBLIC'||label==='CREATE PRIVATE'?205:140,34); c.fillStyle='#ffffff'; c.font='bold 16px Arial'; c.fillText(label,x+8,y-3); }
     c.fillStyle = '#ffe36e'; c.font = '18px Arial'; c.fillText(computerStatus.slice(0,76), 30, 478);
     screenTex.needsUpdate = true;
   };
@@ -373,14 +375,13 @@ export function buildLobby(handlers) {
         const sx=_screenPoint.x, sy=_screenPoint.y-2.15;
         let hit=false;
         for (const b of screenButtons) if (Math.abs(sx-b.x)<b.w/2 && Math.abs(sy-b.y)<b.h/2) { computerAction(b.action); hit=true; break; }
-        if (!hit && sy<0.48 && sy>0.08 && sx>-1.45 && sx<1.45) {
-          const idx=Math.floor((sy<0.1?0:0)); // code field selection is intentionally screen-touch safe
-          computerStatus='Use the physical keyboard below to enter the code.'; drawComputer();
-        } else if (!hit && computerTab==='rooms' && sy<0.15 && sy>-0.55) {
-          const row=Math.floor((0.15-sy)/0.23);
+        if (!hit && computerTab==='rooms' && sy<0.15 && sy>-0.55) {
+          const row=Math.max(0,Math.min(2,Math.floor((0.15-sy)/0.23)));
           if (computerRooms[row]) { selectedRoom=computerRooms[row].code; computerCode=selectedRoom; computerStatus='Selected '+selectedRoom+' - touch JOIN'; drawComputer(); }
+        } else if (!hit && sy<0.48 && sy>0.08 && sx>-1.45 && sx<1.45) {
+          computerStatus='Use the physical keyboard below to enter the code.'; drawComputer();
         }
-        if (hit || sy<0.48) computerCool=0.35;
+        if (hit || (sy<0.48 && sy>-0.55)) computerCool=0.35;
       }
       _keyPoint.copy(p); keyboard.worldToLocal(_keyPoint);
       if (computerCool<=0 && Math.abs(_keyPoint.y-0.16)<0.18 && Math.abs(_keyPoint.x)<1.55 && Math.abs(_keyPoint.z)<0.75) {
