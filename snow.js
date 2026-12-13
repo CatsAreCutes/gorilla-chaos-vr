@@ -33,7 +33,7 @@ export function createSnowYard({ ui, botCount = 8 }) {
     const h = mesh(new THREE.SphereGeometry(1, 20, 12), std({ color: '#f7faff', roughness: 1 }), Math.cos(a) * r, -s * 0.35, Math.sin(a) * r);
     h.scale.set(s * 1.4, s * 0.8, s * 1.4);
   }
-  const exitPos = new THREE.Vector3(-9, 0, 10), spawn = new THREE.Vector3(0, 0.02, 11);
+  const exitPos = new THREE.Vector3(-9, 0, 10), spawn = new THREE.Vector3(0, 0, 11);
   const trees = [], obstacles = [];
   for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2 + R() * 0.3, r = S.half + 2 + R() * 6; trees.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, s: 1.3 + R() * 1.3, solid: false }); }
   for (let i = 0; i < 9; i++) {
