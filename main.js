@@ -657,7 +657,7 @@ function hurt() {
 function onSelectHand(i) {
   if (mode === 'roulette') roulette.onSelect(i);
   else if (mode === 'chaos' && gameState === 'over') startGame();
-  else if (mode === 'sled' && sled.finished) { sled.start(); rig.position.copy(sled.position); }
+  else if (mode === 'sled' && sled.finished) { sled.start(); rig.position.copy(sled.position); rig.rotation.set(0, 0, 0); }
 }
 function onSqueezeHand(i) {
   if (mode === 'roulette') roulette.onSqueeze(i);
@@ -848,25 +848,54 @@ let swingSpeed = 0;
 const _swp = new THREE.Vector3();
 const _tp = [], _hd3 = new THREE.Vector3(), _rt3 = new THREE.Vector3();
 const _computerTouchPoints = [];
+function readSledControls() {
+  let rawX = 0, rawY = 0, turbo = false;
+  for (const h of hands) {
+    const gp = h.src && h.src.gamepad;
+    if (!gp) continue;
+    const axes = gp.axes || [];
+    // Quest controllers can expose the thumbstick on axes 0/1 or 2/3.
+    // Read both layouts and use the axis being moved most.
+    const xOptions = axes.length >= 4 ? [axes[2], axes[0]] : [axes[0]];
+    const yOptions = axes.length >= 4 ? [axes[3], axes[1]] : [axes[1]];
+    for (const value of xOptions) {
+      const n = Number.isFinite(value) ? value : 0;
+      if (Math.abs(n) > Math.abs(rawX)) rawX = n;
+    }
+    for (const value of yOptions) {
+      const n = Number.isFinite(value) ? value : 0;
+      if (Math.abs(n) > Math.abs(rawY)) rawY = n;
+    }
+    // Trigger or grip held down gives the sled a turbo burst.
+    if (gp.buttons?.[0]?.pressed || gp.buttons?.[1]?.pressed) turbo = true;
+  }
+  const shape = value => {
+    const a = Math.abs(value);
+    if (a < 0.14) return 0;
+    return Math.sign(value) * Math.pow((a - 0.14) / 0.86, 1.12);
+  };
+  return { steer: shape(rawX), throttle: shape(-rawY), turbo };
+}
 function stepSled(dt) {
-  let handX = 0, count = 0;
+  // Keep the controller/hand visuals alive, but steering comes from the thumbsticks.
   hands.forEach((h, i) => {
     h.tracked = handLocal(h, h.local);
-    if (!h.tracked) {
-      h.ball.visible = false; h.has = false; h.touching = false;
-      updateTrackedHandModel(h); setHandTouch(h, i, false); return;
+    if (h.tracked) {
+      h.ball.visible = !h.src?.hand;
+      h.ball.position.copy(h.local);
+      toWorld(h.local, h.world);
+    } else {
+      h.ball.visible = false;
     }
-    h.ball.visible = !h.src?.hand;
-    h.ball.position.copy(h.local);
-    toWorld(h.local, h.world);
     updateTrackedHandModel(h);
     h.has = false; h.touching = false;
-    handX += h.local.x - camera.position.x; count++;
     setHandTouch(h, i, false);
   });
-  const steer = count ? clamp((handX / count) * 2.1, -1, 1) : 0;
-  const position = sled.update(dt, time, steer);
+  const controls = readSledControls();
+  const position = sled.update(dt, time, controls.steer, controls.throttle, controls.turbo);
   rig.position.copy(position);
+  // A small bank makes turns feel connected to the sled without swinging the view too far.
+  rig.rotation.z = THREE.MathUtils.damp(rig.rotation.z, -controls.steer * 0.065, 7, dt);
 }
 function stepVR(dt) {
   const s = rig.scale.x;
@@ -1241,7 +1270,8 @@ scene.add(snow.group);
 const sled = createSledHill({
   ui: {
     banner: showBanner,
-    setHud(l, r) { hudLeft = l; hudRight = r; hud.key = ''; }
+    setHud(l, r) { hudLeft = l; hudRight = r; hud.key = ''; },
+    haptic(i, v, ms) { if (hands[i]) pulse(hands[i], v, ms); }
   }
 });
 scene.add(sled.group);
