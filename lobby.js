@@ -298,6 +298,9 @@ export function buildLobby(handlers) {
   mesh(new THREE.BoxGeometry(0.22, 1.25, 0.22), darkWood, 0, 0.32, 0.72, computer);
   mesh(new THREE.BoxGeometry(0.8, 0.12, 0.65), darkWood, 0, 0.08, 0.72, computer);
   const screenFrame = mesh(new THREE.BoxGeometry(3.25, 2.05, 0.16), darkWood, 0, 2.15, -0.12, computer);
+  const computerCone = mesh(new THREE.ConeGeometry(0.16,0.34,8), std({color:'#d9b44a',metalness:0.35,roughness:0.45}), 1.42,1.08,0.48,computer);
+  mesh(new THREE.BoxGeometry(0.34,0.06,0.28), std({color:'#b3121f',roughness:0.65}),1.42,0.91,0.48,computer);
+
   const screenCanvas = document.createElement('canvas'); screenCanvas.width = 800; screenCanvas.height = 500;
   const screenCtx = screenCanvas.getContext('2d');
   const screenTex = new THREE.CanvasTexture(screenCanvas); screenTex.colorSpace = THREE.SRGBColorSpace;
@@ -358,6 +361,39 @@ export function buildLobby(handlers) {
     {x:0.65,y:-0.42,w:0.95,h:0.22,action:'multiplayer'},
     {x:0,y:-0.88,w:0.9,h:0.18,action:'leave'}
   ];
+  // Compact the entire physical computer while keeping its controls in local coordinates.
+  computer.scale.setScalar(0.62);
+  // Solid collision boxes for the desk, monitor, and keyboard.
+  addSolid(0, 0.533, -9.183, 2.17, 0.10, 1.12, 'computer-desk');
+  addSolid(0, 1.333, -9.474, 2.02, 1.27, 0.10, 'computer-monitor');
+  addSolid(0, 0.601, -8.829, 1.86, 0.10, 0.60, 'computer-keyboard');
+
+  // Small 3D square keys/buttons sit in front of the display. Each has its own press animation.
+  const physicalButtons = screenButtons.map((b, i) => {
+    const x = b.x, y = 2.15 + b.y;
+    const color = ['#286b48','#31547a','#31547a','#286b48','#31547a','#286b48','#286b48','#31547a','#7a3040'][i];
+    const base = mesh(new THREE.BoxGeometry(b.w, b.h, 0.055), std({color:'#17231d',roughness:0.7}), x,y,0.095,computer);
+    const cap = mesh(new THREE.BoxGeometry(Math.max(0.12,b.w-0.035),Math.max(0.10,b.h-0.035),0.07), std({color,roughness:0.42,metalness:0.08}), x,y,0.145,computer);
+    cap.userData.homeZ=0.145; cap.userData.action=b.action;
+    return {def:b,base,cap,pressed:0};
+  });
+  // Four articulated finger guides: each finger has three box segments and bends on contact.
+  const fingerRigs = [];
+  for (let h=0;h<2;h++) {
+    const rig = new THREE.Group(); computer.add(rig);
+    const fingers=[];
+    for(let j=0;j<4;j++){
+      const root=new THREE.Group(); root.position.set((j-1.5)*0.105,0,0); rig.add(root);
+      const mats=std({color:'#c88f70',roughness:0.82});
+      const a=mesh(new THREE.BoxGeometry(0.065,0.075,0.15),mats,0,0,0.075,root);
+      const joint=new THREE.Group(); joint.position.set(0,0,0.15); root.add(joint);
+      mesh(new THREE.BoxGeometry(0.06,0.068,0.12),mats,0,0,0.06,joint);
+      const tip=new THREE.Group(); tip.position.set(0,0,0.12); joint.add(tip);
+      mesh(new THREE.BoxGeometry(0.055,0.06,0.09),mats,0,0,0.045,tip);
+      fingers.push({root,joint,tip});
+    }
+    rig.visible=false; fingerRigs.push({rig,fingers,amount:0});
+  }
   const _screenPoint = new THREE.Vector3(), _keyPoint = new THREE.Vector3();
   function computerAction(action) {
     if (action === 'rooms' || action === 'settings') computerTab = action;
@@ -379,7 +415,12 @@ export function buildLobby(handlers) {
       if (computerCool<=0 && Math.abs(_screenPoint.z+0.025)<0.22 && Math.abs(_screenPoint.x)<1.55 && Math.abs(_screenPoint.y-2.15)<0.94) {
         const sx=_screenPoint.x, sy=_screenPoint.y-2.15;
         let hit=false;
-        for (const b of screenButtons) if (Math.abs(sx-b.x)<b.w/2 && Math.abs(sy-b.y)<b.h/2) { computerAction(b.action); hit=true; break; }
+        for (const pb of physicalButtons) {
+          const b=pb.def;
+          if (Math.abs(sx-b.x)<b.w/2 && Math.abs(sy-b.y)<b.h/2 && Math.abs(_screenPoint.z-0.145)<0.20) {
+            pb.pressed=0.14; pb.cap.position.z=0.105; computerAction(b.action); hit=true; break;
+          }
+        }
         if (!hit && computerTab==='rooms' && sy<0.15 && sy>-0.55) {
           const row=Math.max(0,Math.min(2,Math.floor((0.15-sy)/0.23)));
           if (computerRooms[row]) { selectedRoom=computerRooms[row].code; computerCode=selectedRoom; computerStatus='Selected '+selectedRoom+' - touch JOIN'; drawComputer(); }
@@ -451,6 +492,18 @@ export function buildLobby(handlers) {
   };
   lobby.update = (dt, time) => {
     for (const f of lobby.flames) { const k = 0.8 + 0.4 * Math.sin(time * 9 + f.userData.ph) + 0.15 * Math.sin(time * 23 + f.userData.ph * 2); f.scale.set(1 + 0.15 * Math.sin(time * 7 + f.userData.ph), k, 1); }
+    for (const pb of physicalButtons) {
+      pb.pressed=Math.max(0,pb.pressed-dt);
+      pb.cap.position.z=pb.cap.userData.homeZ-(pb.pressed>0?0.045:0);
+    }
+    for (const fr of fingerRigs) {
+      fr.amount=Math.max(0,fr.amount-dt*5);
+      for(const finger of fr.fingers) {
+        finger.joint.rotation.x=-fr.amount*0.9;
+        finger.tip.rotation.x=-fr.amount*0.55;
+      }
+      fr.rig.visible=fr.amount>0.02;
+    }
     fireLight.intensity = 8 + 2.5 * Math.sin(time * 11) + 1.5 * Math.sin(time * 27);
     tw -= dt;
     if (tw <= 0) {
