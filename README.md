@@ -135,3 +135,17 @@ The included `render.yaml` can also be used as a Blueprint. The room list and ro
 ## Wrist menu
 
 Press **X or Y on the left controller** to open a small menu next to your left hand, from any map. Poke its buttons with your right hand: start or stop roulette, bots - and +, gore, music, snow yard, chaos, back to the lodge, or close. Press X or Y again to close it.
+
+## Sled hill
+
+Walk into the **SLED HILL** button on the lodge wall panel (or use the wrist menu) to ride a sled down five hills, each taller and steeper than the last:
+
+1. Bunny hill (10 m drop, gentle)
+2. Family run (20 m)
+3. Black diamond (34 m, rocks)
+4. Cliffside (50 m, rocks)
+5. Mount Chaos (75 m drop, the steepest, with a big ramp near the bottom)
+
+Steer with your hands: hold both hands out in front of you and move them left or right, or twist them like a handlebar. Squeeze grip or trigger to brake. Hit a rock and you wipe out and restart. After the finish line, trigger = next level, grip = retry. Level 5 launches you off the ramp.
+
+Only tested with simulated hands in a headless browser, not on a real Quest, so the steering feel may need tuning.

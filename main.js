@@ -8,6 +8,7 @@ import { music } from './music.js';
 import { audio } from './audio.js';
 import { createSky } from './sky.js';
 import { createSnowYard, S as SNOW } from './snow.js';
+import { createSledHill } from './sled.js';
 import { Multiplayer } from './multiplayer.js';
 
 /* ------------------------------------------------------------------
@@ -301,6 +302,7 @@ const rings = [0, 1, 2].map(i => {
 });
 
 /* ---------- hands ---------- */
+let presentingNow = false;
 const gripDown = [0, 0];   // bit 1: trigger or pinch, bit 2: grip. Either one picks up snow in the snow yard.
 const handMat = [0, 1].map(() => new THREE.MeshStandardMaterial({ color: '#5a4136', roughness: 0.8 }));
 const hands = [0, 1].map(i => {
@@ -653,10 +655,12 @@ function hurt() {
   if (lives <= 0) endGame(); else showBanner('Burned', lives + (lives === 1 ? ' life left' : ' lives left'), '#ff3d7f', 1.6);
 }
 function onSelectHand(i) {
+  if (mode === 'sled') { sled.onSelect(); return; }
   if (mode === 'roulette') roulette.onSelect(i);
   else if (mode === 'chaos' && gameState === 'over') startGame();
 }
 function onSqueezeHand(i) {
+  if (mode === 'sled') { sled.onSqueeze(); return; }
   if (mode === 'roulette') roulette.onSqueeze(i);
   else if (mode === 'chaos' && gameState === 'over') enterLobby();
 }
@@ -667,7 +671,8 @@ function enterLobby(quiet, announceMode = true) {
   if (roulette.active) roulette.stop();
   mode = 'lobby'; gameState = 'preview';
   if (snow.active) snow.stop();
-  arena.visible = false; lobby.group.visible = true; snow.group.visible = false; solids = lobby.solids;
+  if (sled.active) sled.stop();
+  arena.visible = false; lobby.group.visible = true; snow.group.visible = false; sled.group.visible = false; solids = lobby.solids;
   rule = NONE; ruleT = 0; ruleDur = 6; grav.set(0, BASE_G, 0); wind.set(0, 0, 0);
   lava.visible = false; lavaMat.opacity = 0; lavaLevel = LAVA_BASE;
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0; invuln = 0;
@@ -684,7 +689,8 @@ function startChaos(announceMode = true) {
   if (roulette.active) roulette.stop();
   mode = 'chaos';
   if (snow.active) snow.stop();
-  arena.visible = true; lobby.group.visible = false; snow.group.visible = false; solids = arenaSolids;
+  if (sled.active) sled.stop();
+  arena.visible = true; lobby.group.visible = false; snow.group.visible = false; sled.group.visible = false; solids = arenaSolids;
   deathTarget = 0;
   syncMusic();
   startGame();
@@ -695,7 +701,8 @@ function startSnow(announceMode = true) {
   if (announceMode) multiplayer.setMode('snow');
   if (roulette.active) roulette.stop();
   mode = 'snow'; gameState = 'preview';
-  arena.visible = false; lobby.group.visible = false; snow.group.visible = true; solids = snow.solids;
+  if (sled.active) sled.stop();
+  arena.visible = false; lobby.group.visible = false; snow.group.visible = true; sled.group.visible = false; solids = snow.solids;
   rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
   vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0; invuln = 0;
   rig.position.copy(snow.spawn);
@@ -703,6 +710,20 @@ function startSnow(announceMode = true) {
   deathTarget = 0; hud.key = '';
   snow.setBotCount(multiplayerPreference === 'multiplayer' ? 0 : lobby.bots);
   snow.start();
+  syncMusic();
+}
+let sledLevel = 1;
+function startSled(level = sledLevel) {
+  if (roulette.active) roulette.stop();
+  if (snow.active) snow.stop();
+  sledLevel = Math.max(1, Math.min(5, level | 0));
+  mode = 'sled'; gameState = 'preview';
+  arena.visible = false; lobby.group.visible = false; snow.group.visible = false; sled.group.visible = true; solids = sled.solids;
+  rig.scale.setScalar(1); rig.quaternion.identity(); turnVel = 0;
+  vel.set(0, 0, 0); launchVel.set(0, 0, 0); wasTouching = false; stun = 0; invuln = 0;
+  grav.set(0, BASE_G, 0);
+  deathTarget = 0; hud.key = '';
+  sled.start(sledLevel);
   syncMusic();
 }
 function startRoulette() {
@@ -830,7 +851,36 @@ function stepVR(dt) {
   const s = rig.scale.x;
   stun = Math.max(0, stun - dt);
 
-  if (mode === 'roulette') {
+  if (mode === 'snow') {                // walk by swinging your arms; the right stick only turns
+    let tx = 0;
+    for (const h of hands) {
+      const gp = h.src && h.src.gamepad; if (!gp || !gp.axes) continue;
+      if (h.src.handedness === 'right') tx = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+    }
+    const dz = v => Math.abs(v) < 0.15 ? 0 : Math.sign(v) * (Math.abs(v) - 0.15) / 0.85;
+    const want = -dz(tx) * TURN_SPEED;
+    turnVel += (want - turnVel) * (1 - Math.exp(-9 * dt));
+    if (Math.abs(turnVel) > 1e-4) turnRig(turnVel * dt);
+    /* arm swinging: swing your free arms to walk the way you are facing */
+    let sw = 0, nsw = 0;
+    for (let i = 0; i < 2; i++) {
+      const h = hands[i];
+      if (!handLocal(h, _swp)) { h.swHas = false; continue; }
+      if (h.swHas && gripDown[i] === 0) { sw += _swp.distanceTo(h.swPrev) / dt; nsw++; }
+      h.swPrev.copy(_swp); h.swHas = true;
+    }
+    if (nsw) {
+      const sp = THREE.MathUtils.clamp(sw / nsw * 0.9 - 0.35, 0, 3.4);
+      swingSpeed += (sp - swingSpeed) * (1 - Math.exp(-6 * dt));
+    } else swingSpeed *= Math.exp(-6 * dt);
+    if (swingSpeed > 0.05) {
+      camera.getWorldDirection(_hd3); _hd3.y = 0; if (_hd3.lengthSq() < 1e-4) _hd3.set(0, 0, -1); _hd3.normalize();
+      rig.position.addScaledVector(_hd3, swingSpeed * dt);
+    }
+    rig.position.y = 0.02;
+    snow.bound(rig.position, 0.6);
+  }
+  if (mode === 'roulette' || mode === 'snow' || mode === 'sled') {    // seated, in the yard or on the sled: no climbing, only tracking the hands
     hands.forEach(h => {
       h.tracked = handLocal(h, h.local);
       h.ball.visible = h.tracked && !h.src?.hand;
@@ -1006,10 +1056,10 @@ function tickBanner(dt) {
 function visuals(dt) {
   const k = 1 - Math.exp(-3 * dt);
   if (mode !== 'chaos') {
-    const out = mode === 'snow';
+    const out = mode === 'snow' || mode === 'sled';
     bgCur.lerp(out ? dayBg : lodgeBg, k);
     scene.fog.color.copy(bgCur);
-    scene.fog.near += ((out ? 14 : 8) - scene.fog.near) * k; scene.fog.far += ((out ? 70 : 45) - scene.fog.far) * k;
+    scene.fog.near += ((out ? 14 : 8) - scene.fog.near) * k; scene.fog.far += ((out ? (mode === 'sled' ? 220 : 70) : 45) - scene.fog.far) * k;
     hemi.intensity += ((out ? 1.0 : mode === 'roulette' ? 0.3 : 0.7) - hemi.intensity) * k; sun.intensity += ((out ? 0.55 : 0) - sun.intensity) * k;
     tickBanner(dt);
     return;
@@ -1065,6 +1115,8 @@ function preview() {
   if (mode === 'chaos') {
     camera.position.set(Math.cos(a) * 17, 8 + Math.sin(time * 0.2) * 2, Math.sin(a) * 17);
     camera.lookAt(0, 4, 0);
+  } else if (mode === 'sled') {
+    sled.chase(camera);
   } else if (mode === 'snow') {
     camera.position.set(Math.cos(a) * 12, 4.5, Math.sin(a) * 12);
     camera.lookAt(0, 1, 0);
@@ -1076,6 +1128,7 @@ function preview() {
 
 /* One step of the game. The render call is separate so this can run without a headset. */
 function tick(dt, presenting) {
+  presentingNow = presenting;
   time += dt;
   if (mode === 'chaos' && gameState !== 'over') {
     ruleT += dt;
@@ -1110,7 +1163,8 @@ function tick(dt, presenting) {
   updateCocos(dt, presenting);
   if (mode !== 'chaos') {
     tableSpot.intensity += ((mode === 'roulette' ? 90 : 0) - tableSpot.intensity) * (1 - Math.exp(-3 * dt));
-    if (mode === 'snow') snow.update(dt, time);
+    if (mode === 'sled') sled.update(dt, time);
+    else if (mode === 'snow') snow.update(dt, time);
     else { lobby.update(dt, time); gore.update(dt); roulette.update(dt); }
     deathA += (deathTarget - deathA) * (1 - Math.exp(-4 * dt));
     death.visible = deathA > 0.02; death.material.opacity = deathA * 0.75;
@@ -1135,7 +1189,7 @@ window.addEventListener('resize', () => {
 /* ---------- Christmas music: lobby and roulette, off in the chaos arena ---------- */
 let musicWanted = true;
 function syncMusic() {
-  if (musicWanted && mode !== 'chaos' && renderer.xr.isPresenting) { music.setVolume(mode === 'roulette' ? 0.3 : mode === 'snow' ? 0.35 : 0.5); music.start(); }
+  if (musicWanted && mode !== 'chaos' && renderer.xr.isPresenting) { music.setVolume(mode === 'roulette' ? 0.3 : mode === 'snow' || mode === 'sled' ? 0.35 : 0.5); music.start(); }
   else music.stop();
 }
 /* ---------- Snow Yard player visuals: hands only ---------- */
@@ -1153,6 +1207,7 @@ const lobby = buildLobby({
   onGore() { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; },
   onChaos() { startChaos(); },
   onSnow() { startSnow(); },
+  onSled() { startSled(); },
   onMusic() { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); },
   onNetwork(action, value) {
     if (action === 'refresh') multiplayer.list();
@@ -1190,6 +1245,27 @@ const snow = createSnowYard({
   }
 });
 scene.add(snow.group);
+const sled = createSledHill({
+  ui: {
+    banner: showBanner,
+    setHud(l, r) { hudLeft = l; hudRight = r; },
+    head(out) { return toWorld(camera.position, out); },
+    headLocal() { return camera.position; },
+    hand(i) { const h = hands[i]; return { tracked: !!(h && h.tracked), local: h.local, side: h.src && h.src.handedness || (i === 0 ? 'left' : 'right') }; },
+    brake() { return gripDown[0] > 0 || gripDown[1] > 0; },
+    place(P, yaw) {
+      if (!presentingNow) return;
+      rig.scale.setScalar(1);
+      rig.quaternion.setFromAxisAngle(Y_AXIS, yaw + Math.PI);
+      _sl.set(camera.position.x, 0, camera.position.z).applyQuaternion(rig.quaternion);
+      rig.position.set(P.x - _sl.x, P.y - 0.62, P.z - _sl.z);
+    },
+    haptic(i, v, ms) { if (hands[i]) pulse(hands[i], v, ms); },
+    flash() { deathA = 0.9; deathTarget = 0; }
+  }
+});
+scene.add(sled.group);
+const _sl = new THREE.Vector3();
 const _hd2 = new THREE.Vector3(), _sc = new THREE.Vector3();
 const roulette = createRoulette({
   lobby, gore, envMap,
@@ -1216,27 +1292,27 @@ const roulette = createRoulette({
 /* ---------- small wrist menu: press X or Y on the left controller, poke buttons with the right hand ---------- */
 const _mn = new THREE.Vector3(), _mh = new THREE.Vector3();
 const menu = (() => {
-  const W = 0.24, Hh = 0.30, cv = document.createElement('canvas'); cv.width = 480; cv.height = 600;
+  const W = 0.24, Hh = 0.35, cv = document.createElement('canvas'); cv.width = 480; cv.height = 700;
   const x = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W, Hh), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
   mesh.renderOrder = 997; mesh.visible = false; scene.add(mesh);
   const items = [
     { id: 'roulette', col: 0, row: 0, span: 2 }, { id: 'bm', col: 0, row: 1 }, { id: 'bp', col: 1, row: 1 },
     { id: 'gore', col: 0, row: 2 }, { id: 'music', col: 1, row: 2 },
-    { id: 'snow', col: 0, row: 3 }, { id: 'chaos', col: 1, row: 3 }, { id: 'lodge', col: 0, row: 4 }, { id: 'close', col: 1, row: 4 }
+    { id: 'snow', col: 0, row: 3 }, { id: 'chaos', col: 1, row: 3 }, { id: 'lodge', col: 0, row: 4 }, { id: 'close', col: 1, row: 4 }, { id: 'sled', col: 0, row: 5, span: 2 }
   ];
   const rect = it => ({ x: 20 + it.col * 230, y: 90 + it.row * 100, w: it.span ? 440 : 210, h: 86 });
   const label = id => ({
     roulette: roulette.active ? 'STOP ROULETTE' : 'START ROULETTE', bm: 'BOTS -', bp: 'BOTS +',
     gore: 'GORE: ' + (lobby.gore ? 'ON' : 'OFF'), music: 'MUSIC: ' + (musicWanted ? 'ON' : 'OFF'),
-    snow: 'SNOW YARD', chaos: 'CHAOS', lodge: 'LODGE', close: 'CLOSE'
+    snow: 'SNOW YARD', chaos: 'CHAOS', lodge: 'LODGE', close: 'CLOSE', sled: mode === 'sled' ? 'SLED: NEXT LEVEL' : 'SLED HILL: LV ' + sledLevel
   }[id]);
-  const colors = { roulette: '#b3121f', bm: '#1d4f9a', bp: '#1d4f9a', gore: '#6b1a2c', music: '#1f6b3a', snow: '#1d6fa5', chaos: '#8a2fb0', lodge: '#7a5a1c', close: '#444444' };
+  const colors = { roulette: '#b3121f', bm: '#1d4f9a', bp: '#1d4f9a', gore: '#6b1a2c', music: '#1f6b3a', snow: '#1d6fa5', chaos: '#8a2fb0', lodge: '#7a5a1c', close: '#444444', sled: '#0f7a8a' };
   const rr = (px, py, w, h, r) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); };
   const api = { mesh, open: false, cool: 0, flash: null, flashT: 0 };
   api.draw = () => {
-    x.clearRect(0, 0, 480, 600);
-    x.fillStyle = 'rgba(25,16,14,.94)'; rr(0, 0, 480, 600, 34); x.fill();
+    x.clearRect(0, 0, 480, 700);
+    x.fillStyle = 'rgba(25,16,14,.94)'; rr(0, 0, 480, 700, 34); x.fill();
     x.strokeStyle = '#ffd23f'; x.lineWidth = 6; x.stroke();
     x.fillStyle = '#ffd23f'; x.font = '900 36px "Arial Black",Impact,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.fillText(lobby.bots + ' BOTS', 240, 46);
@@ -1255,6 +1331,7 @@ const menu = (() => {
     else if (id === 'gore') { lobby.setGore(!lobby.gore); gore.enabled = lobby.gore; }
     else if (id === 'music') { musicWanted = !musicWanted; lobby.setMusic(musicWanted); syncMusic(); }
     else if (id === 'snow') startSnow();
+    else if (id === 'sled') startSled(mode === 'sled' ? sledLevel % 5 + 1 : sledLevel);
     else if (id === 'chaos') startChaos();
     else if (id === 'lodge') enterLobby(false, false);
     else if (id === 'close') api.open = false;
@@ -1264,7 +1341,7 @@ const menu = (() => {
     mesh.updateMatrixWorld(true);
     _mn.copy(p); mesh.worldToLocal(_mn);
     if (Math.abs(_mn.z) > 0.05) return null;
-    const px = (_mn.x / W + 0.5) * 480, py = (0.5 - _mn.y / Hh) * 600;
+    const px = (_mn.x / W + 0.5) * 480; const py = (0.5 - _mn.y / Hh) * 700;
     for (const it of items) { const r = rect(it); if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return it.id; }
     return null;
   };
